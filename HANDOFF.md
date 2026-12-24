@@ -59,6 +59,68 @@ None right now.
 - 2026-12-23: Hold off on Safe C and `__counted_by` annotations (Frank) — AddressSanitizer checks the libraries' real memory accesses without changing them. `flightdeck.c` gives 377 errors under clang's `-fbounds-safety` unannotated, so checking it that way means keeping a fork; annotating a copy of the header is cheap, but only replaces the length rules. Safe C itself wasn't tried; it is still alpha.
 - 2026-12-23: `hfn.bindgen` is to become its own library, but not yet (Frank) — it deserves one once we have kicked the tires some more. Until then it stays here. nacljc keeps its hand-written wrappers, which do more.
 
+## Review and suggested work items (Claude, December 23, 2026)
+
+A review of the port at `d168894`, with a test run on another platform. Frank asked for these
+to be written down here for Claude Code. They are suggestions: check each with Frank before
+starting, and record what is decided under Decisions.
+
+### Verified on Linux x86-64
+
+Ubuntu 24.04, AVX-512 CPU, OpenJDK 25, Clojure CLI, libsodium 1.0.22 built from source:
+
+- `make test`: demo and vectors pass.
+- `clojure -M:test -m hfn.run-tests`: 29 tests, 1,512 assertions, 0 failures, with the
+  `avx512` FlightDeck backend.
+- `hfn.native-test` against ASan/UBSan drivers (built with gcc) for `best` (AVX-512),
+  `fallback` (AVX2) and `portable`: clean. This covers the x86 backends that the Mac runs
+  could not.
+- Not run there: Babashka (no `bb` binary available), `make test-asan-sodium`.
+
+### Work items, most important first
+
+1. **Make the test seed test-only, in C and in Clojure.** `hfn.core/init` accepts
+   `:test-seed`, and `src/hfn.c` has `hfn_set_test_seed`; both make every ephemeral key and
+   encapsulation deterministic. Two handshakes with the same seed reuse KEM randomness, which
+   breaks the KEM. nacljc keeps its deterministic function private for this reason, but the
+   port reaches it through the var from production code. (The hook was Claude's own design
+   in the C reference.) Suggested: in Clojure, a dynamic var or a test-only namespace that
+   only the vector tests use, so `init` has no such option; in C, compile the hook only with
+   `-DHFN_TEST_VECTORS` (used by `build/vectors` and `libhfn` for the FFI and interop tests).
+   The vectors must not change.
+
+2. **Keep public data out of guarded memory.** The transcript absorbs only public data
+   (protocol name, public keys, ciphertexts), so it and `h` are public. Yet every `get-hash`
+   clones it into `sodium_malloc` memory (mapping, guard pages, mlock), about a dozen times
+   per handshake. Suggested: a memory kind for public structures in plain arena memory, next
+   to the guarded kinds, used for the transcript and its clones. Keys and Deck-BO sessions
+   stay guarded. Also a good test of the engine: memory classified by sensitivity.
+
+3. **Take `:max 160` from the library.** In `flightdeck.rules.edn`, the key limit copies
+   `flightdeck_key_len_max()` for the 128-bit variants. The engine can already take sizes from
+   a library's own functions (added for the libsodium trial); use that, so the rule can't drift
+   if the variant ever becomes a parameter.
+
+4. **Before `hfn.bindgen` becomes its own library:**
+   - The liveness check (`live-ptr`) and the call aren't atomic: a `destroy!` from another
+     thread during a call frees memory C is using, which crashes the process. Documented, but
+     a per-object busy count (destroy refuses or waits while a call holds it) would close it.
+   - Output lengths through a pointer are read as an 8-byte `:long`, which assumes a 64-bit
+     `size_t`. Check the size once at load, and refuse otherwise.
+
+5. **CI.** A GitHub Actions workflow on ubuntu-latest (x86) and macos-latest (ARM), running
+   `make test`, `make test-clj` and `make test-asan`, would repeat the check above on every
+   push. nacljc's workflow is a template. Ubuntu's libsodium is older than 1.0.22, so build
+   it from source in CI (cache it).
+
+### Possible next steps for learning (Frank's choice)
+
+- A socket demo: two `bb` processes, listening on 127.0.0.1 only. Replay and forgery are more
+  vivid against a live responder.
+- The X448 swap: keep the KEM behind a small interface (keygen, encaps, decaps, sizes), so
+  ML-KEM-768 + X448 can replace X-Wing; that means a new protocol name and new vectors.
+- ML-DSA for signet through libsodium 1.0.23, as a separate track.
+
 ## Step 0: build and run on the Mac
 
 ```sh
