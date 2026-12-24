@@ -47,8 +47,7 @@ byte on Babashka, and preferably on JVM Clojure too.
   refuses rules with missing or unreachable phases. Streams work in both directions with native C.
   C itself accepts these calls out of order. Where it doesn't, `flightdeck_squeeze`, the rule
   and C agree. Not covered: rules that involve two structures.
-- To try next, besides the work items in the review below: a library that isn't about crypto
-  (strings, memory that C allocates, callbacks), and wiping the stack.
+- To try next in the engine: wiping the stack.
 - Work item 1 of the review done: no production code accepts a test seed. C has the hook only
   with `-DHFN_TEST_VECTORS` (`build/vectors`, and `libhfn_vectors` for `make test-ffi`); the
   normal `libhfn`, which the interop tests use, doesn't contain it. In Clojure the vector
@@ -69,6 +68,8 @@ byte on Babashka, and preferably on JVM Clojure too.
 - Work item 5: CI runs `make test`, `test-ffi`, `test-clj` and `test-asan` on macOS (ARM) and
   Linux (x86-64, AVX2), on every push to `main` and every pull request. Green since its first
   run. Not in CI: `make test-asan-sodium`, and the AVX-512 backend unless the runner has it.
+- Socket demo done: `bb demo`, two processes and an attacker on 127.0.0.1. It checks that Bob
+  pays 2 orders, where acting on message 1 would have paid 5. Part of `make test-clj`, so of CI.
 
 ## Open questions
 
@@ -86,6 +87,7 @@ None right now.
 - 2026-12-23: Hold off on Safe C and `__counted_by` annotations (Frank) — AddressSanitizer checks the libraries' real memory accesses without changing them. `flightdeck.c` gives 377 errors under clang's `-fbounds-safety` unannotated, so checking it that way means keeping a fork; annotating a copy of the header is cheap, but only replaces the length rules. Safe C itself wasn't tried; it is still alpha.
 - 2026-12-23: `hfn.bindgen` is to become its own library, but not yet (Frank) — it deserves one once we have kicked the tires some more. Until then it stays here. nacljc keeps its hand-written wrappers, which do more.
 - 2026-12-23: The review's work items are done in the order 1, 5, 4, 3, 2 (Frank) — the seed is the only security problem, CI then checks what follows, and thread safety changes every call, so it comes before a third library.
+- 2026-12-23: No SQLite trial for the engine (Frank) — nothing here needs a database. The engine is extended when there is a real library to bind.
 
 ## Review and suggested work items (Claude, December 23, 2026)
 

@@ -1,4 +1,4 @@
-{:paths ["src/clj" "tests/clj"]
+{:paths ["src/clj" "tests/clj" "demo/clj"]
  :deps  {com.github.franks42/nacljc {:mvn/version "0.7.0"}}
  :tasks
  {test:bb  {:doc  "Port tests on Babashka (needs make test-clj-deps)"
@@ -6,6 +6,18 @@
             :task (apply t/-main *command-line-args*)}
   test:jvm {:doc  "Port tests on JVM Clojure, JDK 25+ (needs make test-clj-deps)"
             :task (shell "clojure" "-M:test" "-m" "hfn.run-tests")}
+  demo         {:doc  "Two processes on 127.0.0.1 and an attacker, checked (needs make flightdeck-shared)"
+                :requires ([hfn.socket-demo :as d])
+                :task (d/-main)}
+  demo:bob     {:doc  "The responder: [port]"
+                :requires ([hfn.socket-demo :as d])
+                :task (apply d/-main "bob" *command-line-args*)}
+  demo:alice   {:doc  "The initiator: [port order message ...]. By default through demo:mallory"
+                :requires ([hfn.socket-demo :as d])
+                :task (apply d/-main "alice" *command-line-args*)}
+  demo:mallory {:doc  "The attacker: [relay | tamper | replay | forge [order]]"
+                :requires ([hfn.socket-demo :as d])
+                :task (apply d/-main "mallory" *command-line-args*)}
   gen:api   {:doc  "Regenerate flightdeck.api.edn from flightdeck.h (needs clang)"
              :requires ([hfn.bindgen.header :as header])
              :task (header/-main)}
@@ -13,6 +25,6 @@
              :requires ([hfn.bindgen.header :as header])
              :task (header/-main "check")}
   lint     {:doc  "clj-kondo"
-            :task (shell "clj-kondo" "--lint" "src/clj" "tests/clj" "bb.edn" "deps.edn")}
+            :task (shell "clj-kondo" "--lint" "src/clj" "tests/clj" "demo/clj" "bb.edn" "deps.edn")}
   fmt      {:doc  "cljfmt check"
-            :task (shell "cljfmt" "check" "src/clj" "tests/clj" "bb.edn" "deps.edn")}}}
+            :task (shell "cljfmt" "check" "src/clj" "tests/clj" "demo/clj" "bb.edn" "deps.edn")}}}

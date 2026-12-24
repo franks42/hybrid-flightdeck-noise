@@ -30,8 +30,22 @@ primitives. X-Wing comes from [nacljc](https://github.com/franks42/nacljc), fetc
 
 ```sh
 make test-clj                       # vectors, scenarios, FFI guards, and live runs against the C code
+bb demo                             # Alice, Bob and an attacker on 127.0.0.1, after make test-clj-deps
 make test-ffi                       # the vectors through FFI, from Python
 make test-asan                      # the C code under AddressSanitizer, with exact-size buffers
+```
+
+### Over a socket
+
+`bb demo` runs Bob and Alice as two processes, with Mallory relaying between them, on 127.0.0.1
+only. Alice's message 1 holds a payment order. Mallory replays it, forges one, and changes a bit
+of Alice's proof. Bob pays only once Alice's first transport message decrypts, and counts what
+he would have paid if he had acted on message 1. By hand, in three terminals:
+
+```sh
+bb demo:bob
+bb demo:mallory                     # relays and records; "tamper" also changes a bit
+bb demo:alice                       # then: bb demo:mallory replay, or forge "pay Mallory 1000"
 ```
 
 ## What the demo shows
@@ -61,6 +75,7 @@ make test-asan                      # the C code under AddressSanitizer, with ex
 | `tests/vectors.c`, `vectors/vectors.json` | deterministic test vectors for ports |
 | `tests/ffi_check.py` | drives the shared library through FFI and checks the vectors |
 | `.github/workflows/ci.yml` | the checks on macOS (ARM) and Linux (x86-64) |
+| `demo/clj/hfn/socket_demo.clj` | the socket demo |
 | `src/clj/hfn/core.clj` | the protocol again, in Clojure |
 | `src/clj/hfn/flightdeck.clj` | the checked c-flightdeck binding it uses, generated from the two files below |
 | `src/clj/hfn/flightdeck.api.edn`, `flightdeck.rules.edn` | the c-flightdeck API as data: facts from the header, rules from its comments |

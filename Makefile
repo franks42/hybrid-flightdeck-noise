@@ -78,6 +78,7 @@ test-clj: test-clj-deps
 	bb check:api
 	bb test:bb
 	bb test:jvm
+	bb demo
 
 # The C code under AddressSanitizer and UndefinedBehaviorSanitizer: the same tests, with
 # drivers whose buffers have exactly the stated sizes. FlightDeck runs with each of its
