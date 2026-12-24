@@ -3,7 +3,7 @@
  :tasks
  {test:bb  {:doc  "Port tests on Babashka (needs make test-clj-deps)"
             :requires ([hfn.run-tests :as t])
-            :task (t/-main)}
+            :task (apply t/-main *command-line-args*)}
   test:jvm {:doc  "Port tests on JVM Clojure, JDK 25+ (needs make test-clj-deps)"
             :task (shell "clojure" "-M:test" "-m" "hfn.run-tests")}
   gen:api   {:doc  "Regenerate flightdeck.api.edn from flightdeck.h (needs clang)"

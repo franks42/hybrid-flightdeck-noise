@@ -1,6 +1,7 @@
 /*
  * What the drivers share: commands come from stdin, one per line; byte strings are in hex,
- * "-" is empty.
+ * "-" is empty. Every byte string gets a heap block of exactly its size, so that
+ * AddressSanitizer (make test-asan) notices a library that reads or writes one byte more.
  */
 #ifndef DRIVER_H
 #define DRIVER_H
@@ -23,8 +24,8 @@ static inline void die(const char *what)
 
 static inline uint8_t *buffer(size_t n)
 {
-    uint8_t *p = malloc(n + 1);
-    if (p == NULL) {
+    uint8_t *p = malloc(n);
+    if (p == NULL && n > 0) {
         die("out of memory");
     }
     return p;
@@ -46,8 +47,11 @@ static inline bytes hex_arg(void)
 
     b.p = buffer(b.n);
     for (size_t i = 0; i < b.n; i++) {
-        unsigned v;
-        if (sscanf(w + 2 * i, "%2x", &v) != 1) {
+        const char    pair[] = { w[2 * i], w[2 * i + 1], '\0' };
+        char         *end;
+        unsigned long v = strtoul(pair, &end, 16);
+
+        if (*end != '\0') {
             die("bad hex");
         }
         b.p[i] = (uint8_t) v;

@@ -7,12 +7,19 @@
             [hfn.native-test]
             [hfn.scenarios-test]
             [hfn.sodium-test]
+            [hfn.test-util :refer [drivers]]
             [hfn.vectors-test]
             [nacljc.core :as na]))
 
-(defn -main [& _]
+(def ^:private all
+  '[hfn.bindgen-test hfn.flightdeck-test hfn.native-test hfn.vectors-test
+    hfn.scenarios-test hfn.interop-test hfn.sodium-test])
+
+(defn -main
+  "Run the named test namespaces, or all of them."
+  [& nss]
   (println (str (if-let [bb (System/getProperty "babashka.version")] (str "Babashka " bb) (str "JVM Clojure " (clojure-version)))
-                ", libsodium " (na/libsodium-version) ", FlightDeck backend " (fd/implementation)))
-  (let [result (t/run-tests 'hfn.bindgen-test 'hfn.flightdeck-test 'hfn.native-test
-                            'hfn.vectors-test 'hfn.scenarios-test 'hfn.interop-test 'hfn.sodium-test)]
+                ", libsodium " (na/libsodium-version) ", FlightDeck backend " (fd/implementation)
+                ", C drivers in " drivers))
+  (let [result (apply t/run-tests (or (seq (map symbol nss)) all))]
     (System/exit (if (t/successful? result) 0 1))))

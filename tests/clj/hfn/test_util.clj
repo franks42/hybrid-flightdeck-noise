@@ -1,5 +1,9 @@
 (ns hfn.test-util)
 
+(def drivers
+  "Where the C drivers are. `make test-asan` points this at sanitized builds."
+  (or (System/getenv "HFN_DRIVERS") "build"))
+
 (defn hex [bs] (apply str (map #(format "%02x" (bit-and % 0xff)) bs)))
 (defn unhex [s]
   (byte-array (map (fn [[a b]] (unchecked-byte (Integer/parseInt (str a b) 16))) (partition 2 s))))

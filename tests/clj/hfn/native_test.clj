@@ -7,11 +7,11 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [hfn.flightdeck :as fd]
-            [hfn.test-util :refer [error-type hex]]
+            [hfn.test-util :refer [drivers error-type hex]]
             [nacljc.core :as na]))
 
 (defn- driver [commands]
-  (sh/sh "build/flightdeck_driver" :in (str (str/join "\n" (map #(str/join " " %) commands)) "\n")))
+  (sh/sh (str drivers "/flightdeck_driver") :in (str (str/join "\n" (map #(str/join " " %) commands)) "\n")))
 
 (defn- arg [x] (cond (not (bytes? x)) x, (zero? (count x)) "-", :else (hex x)))
 
@@ -71,9 +71,13 @@
   (edn/read-string (slurp (io/resource "hfn/flightdeck.rules.edn"))))
 
 (defn- rule [op param] (get-in rules [:operations op :params param]))
-(defn- c-accepts? [& command]
+(defn- c-accepts?
+  "Does C run the command, rather than abort()? A sanitizer's report can end
+   the driver with the same exit code, but unlike abort() it prints something."
+  [& command]
   (let [{:keys [exit err]} (driver [["deck" "-"] (map arg command)])]
-    (when-not (contains? #{0 134} exit) (throw (ex-info "driver failed" {:exit exit :err err})))
+    (when-not (and (contains? #{0 134} exit) (= "" err))
+      (throw (ex-info (str "driver failed: " err) {:exit exit})))
     (zero? exit)))
 
 (deftest limits-are-where-c-aborts

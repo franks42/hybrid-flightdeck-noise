@@ -35,11 +35,17 @@ byte on Babashka, and preferably on JVM Clojure too.
   tested against native C. It held up, with additions: exact sizes, sizes from the library's own
   functions, output lengths through a pointer, several results, and return codes that are answers.
   It doesn't yet do what nacljc does beyond the call: wipe the stack, and return nacljc secrets.
+- `make test-asan` runs the same tests against C drivers built with AddressSanitizer and
+  UndefinedBehaviorSanitizer, with buffers of exactly the stated sizes, on each FlightDeck backend
+  for this machine. `make test-asan-sodium` does it for libsodium, built from `../libsodium`
+  at `1.0.22-RELEASE`. Both are clean: no access outside a buffer in any call the tests make.
+  Six deliberate one-byte overruns, across both libraries, were all reported. Not covered:
+  other inputs, the Clojure side's own calls (they use the normal libraries), and the x86
+  backends (run on Apple silicon only).
 
 ## Open questions
 
 - Should `hfn.bindgen` become its own library, or a part of nacljc? Suggestion after the libsodium trial: its own library, but only once a third C API needs it. nacljc's hand-written wrappers do more, and are tested; don't replace them.
-- Bounds annotations (`__counted_by`, as in Safe C and clang's `-fbounds-safety`): use them as the source of the length rules? Suggestion: not yet. First run the C drivers under AddressSanitizer, which checks c-flightdeck's real memory accesses without annotating it.
 
 ## Decisions
 
@@ -50,6 +56,7 @@ byte on Babashka, and preferably on JVM Clojure too.
 - 2026-12-23: Two EDN files, facts and rules — the facts can be regenerated when the header changes, and rules that no longer fit stop the binding from loading.
 - 2026-12-23: Native C is the reference for the bindings (Frank) — two bindings by the same author over the same FFI can share a mistake.
 - 2026-12-23: The port uses the generated binding, and the hand-written one is gone — native C replaced it as the reference.
+- 2026-12-23: Hold off on Safe C and `__counted_by` annotations (Frank) — AddressSanitizer checks the libraries' real memory accesses without changing them. `flightdeck.c` gives 377 errors under clang's `-fbounds-safety` unannotated, so checking it that way means keeping a fork; annotating a copy of the header is cheap, but only replaces the length rules. Safe C itself wasn't tried; it is still alpha.
 
 ## Step 0: build and run on the Mac
 

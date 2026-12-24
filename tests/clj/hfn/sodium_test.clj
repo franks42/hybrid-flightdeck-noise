@@ -8,7 +8,7 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [hfn.bindgen :as bindgen]
-            [hfn.test-util :refer [error-type flip hex text unhex utf8]]
+            [hfn.test-util :refer [drivers error-type flip hex text unhex utf8]]
             [nacljc.core :as na]))
 
 (defn- resource [path] (edn/read-string (slurp (io/resource path))))
@@ -31,7 +31,7 @@
   "What the C driver prints for each command, one string per command."
   [commands]
   (let [arg (fn [x] (cond (not (bytes? x)) x, (zero? (count x)) "-", :else (hex x)))
-        {:keys [exit out err]} (sh/sh "build/sodium_driver" :in (str/join (map #(str (str/join " " (map arg %)) "\n") commands)))]
+        {:keys [exit out err]} (sh/sh (str drivers "/sodium_driver") :in (str/join (map #(str (str/join " " (map arg %)) "\n") commands)))]
     (is (= [0 ""] [exit err]))
     (str/split-lines out)))
 

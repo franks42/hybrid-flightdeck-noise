@@ -30,6 +30,7 @@ primitives. X-Wing comes from [nacljc](https://github.com/franks42/nacljc), fetc
 
 ```sh
 make test-clj                       # vectors, scenarios, FFI guards, and live runs against the C code
+make test-asan                      # the C code under AddressSanitizer, with exact-size buffers
 ```
 
 ## What the demo shows

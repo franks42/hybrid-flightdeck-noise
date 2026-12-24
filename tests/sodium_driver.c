@@ -56,6 +56,18 @@ int main(void)
             unsigned long long c_len;
             int ret = crypto_aead_chacha20poly1305_ietf_encrypt(c, &c_len, m.p, m.n, ad.p, ad.n,
                                                                 NULL, n.p, k.p);
+            /* and back, into a buffer of exactly the plaintext's size */
+            uint8_t           *back = buffer(m.n), *c2 = buffer(c_len);
+            unsigned long long back_len;
+            if (m.n + crypto_aead_chacha20poly1305_ietf_ABYTES != c_len) {
+                die("unexpected ciphertext length");
+            }
+            memcpy(c2, c, c_len);
+            if (crypto_aead_chacha20poly1305_ietf_decrypt(back, &back_len, NULL, c2, c_len, ad.p,
+                                                          ad.n, n.p, k.p) != 0 ||
+                back_len != m.n || (m.n > 0 && memcmp(back, m.p, m.n) != 0)) {
+                die("decryption failed");
+            }
             print_result(ret, c, c_len);
         } else if (strcmp(op, "x25519") == 0) {
             bytes   sk = sized_arg(crypto_scalarmult_curve25519_SCALARBYTES);
@@ -75,13 +87,21 @@ int main(void)
             uint8_t sig[crypto_sign_BYTES];
             crypto_sign_seed_keypair(pk, sk, seed.p);
             crypto_sign_detached(sig, NULL, m.p, m.n, sk);
+            if (crypto_sign_verify_detached(sig, m.p, m.n, pk) != 0) {
+                die("verification failed");
+            }
             print_hex(pk, sizeof pk);
             putchar(' ');
             print_hex(sig, sizeof sig);
         } else if (strcmp(op, "xwing-keypair") == 0) {
             bytes   seed = sized_arg(crypto_kem_xwing_SEEDBYTES);
             uint8_t pk[crypto_kem_xwing_PUBLICKEYBYTES], sk[crypto_kem_xwing_SECRETKEYBYTES];
+            uint8_t ct[crypto_kem_xwing_CIPHERTEXTBYTES], ss[2][crypto_kem_xwing_SHAREDSECRETBYTES];
             int     ret = crypto_kem_xwing_seed_keypair(pk, sk, seed.p);
+            if (crypto_kem_xwing_enc(ct, ss[0], pk) != 0 || crypto_kem_xwing_dec(ss[1], ct, sk) != 0 ||
+                memcmp(ss[0], ss[1], sizeof ss[0]) != 0) {
+                die("encapsulation failed");
+            }
             print_result(ret, pk, sizeof pk);
             putchar(' ');
             print_secret(ret, sk, sizeof sk);
