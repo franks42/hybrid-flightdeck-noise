@@ -45,8 +45,12 @@
            ["leaked new memory"               '[deck :returns] (constantly nil)]
            ["an argument that isn't used"     '[deck :args] conj 'x]
            ["a part without a minimum"        '[decrypt! :params c] dissoc :too-short]
-           ["an unknown function"             '[deck :c] (constantly 'flightdeck_nope)]]]
-    (is (seq (apply rule-problems path f args)) what)))
+           ["an unknown function"             '[deck :c] (constantly 'flightdeck_nope)]
+           ["public memory that takes secrets" '[transcript-absorb! :params in] dissoc :only-bytes]
+           ["public memory with a secret key"  '[deck :params deck] assoc :new :transcript]
+           ["a guarded copy of public memory"  '[transcript-clone :copy] (constantly :key)]]]
+    (is (seq (apply rule-problems path f args)) what))
+  (is (seq (bindgen/problems api (assoc-in rules [:memory :key :public] true))) "a key can't be public"))
 
 (deftest constants-from-the-library
   (let [with-key-max #(assoc-in raw-rules [:constants :key-max] %)

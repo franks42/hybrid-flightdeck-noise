@@ -73,3 +73,17 @@
     (is (= ::fd/auth-failed (error-type #(fd/decrypt! b (byte-array 31) ad))) "shorter than a tag")
     (is (= "message" (text (fd/decrypt! b c ad))) "failures leave the session as it was")
     (run! fd/destroy! [a b])))
+
+(deftest transcripts
+  (let [t (fd/transcript), d (fd/deck nil), in (utf8 "public")]
+    (fd/transcript-absorb! t in 7)
+    (fd/absorb! d in 7)
+    (let [c (fd/transcript-clone t)]
+      (is (= (hex (fd/duplex! d nil 11 500)) (hex (fd/transcript-squeeze! c 11 500)) (hex (fd/transcript-squeeze! t 11 500)))
+          "the same as an unkeyed deck")
+      (na/with-secret [s (na/secret-random 32)]
+        (is (= ::fd/bad-input (error-type #(fd/transcript-absorb! t s 7))) "no secrets"))
+      (is (= ::fd/bad-input (error-type #(fd/absorb! t in 7)) (error-type #(fd/transcript-absorb! d in 7)))
+          "the two kinds don't mix")
+      (run! fd/destroy! [c t t d])
+      (is (= ::fd/destroyed (error-type #(fd/transcript-absorb! t in 7)))))))

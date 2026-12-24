@@ -32,6 +32,9 @@
 
 (ffi/defcfn ^:private -malloc {:library sodium} "sodium_malloc" [:size_t] :pointer)
 (ffi/defcfn ^:private -free {:library sodium} "sodium_free" [:pointer] :void)
+;; Plain memory, for structures that hold only public data
+(ffi/defcfn ^:private -calloc "calloc" [:size_t :size_t] :pointer)
+(ffi/defcfn ^:private -plain-free "free" [:pointer] :void)
 (ffi/defcfn ^:private -memzero {:library sodium} "sodium_memzero" [:pointer :size_t] :void)
 
 ;; ---------------------------------------------------------------------------
@@ -44,6 +47,7 @@
 ;;   :exclusive  is the one user changing it?
 ;;   :dead       destroyed: no new call may start
 ;;   :root       the pointer to free, once it is dead and has no users
+;;   :public     plain memory, not sodium_malloc's
 ;; Using ptr after that crashes the process: a call must claim! the memory first.
 (deftype Native [ptr n kind state]
   Object
@@ -76,8 +80,9 @@
       (check-live b x (.-kind x))
       (fail b :in-use (str "another call is using this " (name (.-kind x)))))))
 
-(defn- free-if-unused! [{:keys [users dead root]}]
-  (when (and dead (zero? users)) (-free root)))
+(defn- free-if-unused! [{:keys [users dead root public]}]
+  (when (and dead (zero? users))
+    (if public (-plain-free root) (-free root))))
 
 (defn- release! [^Native x]
   (free-if-unused! (swap! (.-state x) #(assoc % :users (dec (:users %)) :exclusive false))))
@@ -90,11 +95,14 @@
       (f (fn [x exclusive?] (claim! b x exclusive?) (vswap! claimed conj x)))
       (finally (run! release! @claimed)))))
 
-(defn- guarded [b kind]
-  (let [n (get-in b [:sizes kind])
-        p (-malloc n)]
-    (when (ffi/null? p) (fail b :out-of-memory "sodium_malloc failed"))
-    (->Native (ffi/reinterpret p n) n kind (atom {:phase :ready :users 0 :exclusive false :dead false :root p}))))
+(defn- allocate
+  "Memory of a kind: libsodium's guarded memory, unless the kind is :public."
+  [b kind]
+  (let [n      (get-in b [:sizes kind])
+        public (boolean (get-in b [:memory kind :public]))
+        p      (if public (-calloc 1 n) (-malloc n))]
+    (when (ffi/null? p) (fail b :out-of-memory (str "no memory for a " (name kind))))
+    (->Native (ffi/reinterpret p n) n kind (atom {:phase :ready :users 0 :exclusive false :dead false :root p :public public}))))
 
 (defn- destroy!
   "No new call can use x from here on. If one is using it now, that call frees it."
@@ -266,6 +274,18 @@
         (map? returns)    (mapcat returned-params (vals returns))
         :else             []))
 
+(defn- public-problems
+  "What could bring secret data into plain memory."
+  [{:keys [memory]} {:keys [params]}]
+  (let [public? #(get-in memory [% :public])
+        kinds   (keep #(or (:use %) (:new %)) (vals params))]
+    (when (some public? kinds)
+      (concat
+       (for [k (remove public? kinds)] (str "uses public memory together with a " k))
+       (for [k kinds :when (some (get memory k) [:views :input])] (str k " can't be public and hold keys"))
+       (for [[p r] params :when (and (:in r) (not (:only-bytes r)))]
+         (str p ": public memory takes only byte arrays: needs :only-bytes true"))))))
+
 (defn- operation-problems [{:keys [api rules] :as b} [op-name {:keys [c args params returns rc] :as op}]]
   (map
    #(str op-name ": " %)
@@ -290,6 +310,7 @@
          (concat
           (for [p (remove (set declared) (keys params))] (str p ": not a parameter of " c))
           (mapcat #(param-problems b op %) (:params f))
+          (public-problems rules op)
           (for [a (remove used-args args)] (str "argument " a " isn't used"))
           (when-not (= (some? rc) (= :int (:returns f)))
             ["a function that returns int needs :rc, and only such a function"])
@@ -520,7 +541,7 @@
       (run! #(% env claim) checks)
       (let [memory (volatile! {})]
         (try
-          (doseq [p news] (vswap! memory assoc p (guarded b (:new (params p)))))
+          (doseq [p news] (vswap! memory assoc p (allocate b (:new (params p)))))
           (call-with-scratch
            (fn [alloc]
              (let [out-size (into {} (map (juxt identity #(capacity env %))) outs)
@@ -587,7 +608,7 @@
               copy  (fn [env claim]
                       (check-live b (env x) copy)
                       (claim (env x) false)
-                      (let [m (guarded b copy)]
+                      (let [m (allocate b copy)]
                         (ffi/copy (.-ptr ^Native (env x)) (.-ptr ^Native m) (.-n ^Native m))
                         (enter-phase! m (phase-of (env x)))
                         m))

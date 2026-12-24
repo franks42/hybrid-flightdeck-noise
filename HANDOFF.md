@@ -60,7 +60,13 @@ byte on Babashka, and preferably on JVM Clojure too.
   Not covered: `hfn.core`'s handshake object, which is still for one thread at a time.
 - Work item 3: the key limit now comes from `flightdeck_key_len_max(FLIGHTDECK_TURBOSHAKE128)`,
   asked at load. For that, the engine learned to pass enum constants to such functions.
-- Work item 5: `.github/workflows/ci.yml` is written, but hasn't run yet.
+- Work item 2: memory kinds can be `:public`. The transcript and its clones are, and live in
+  plain memory; the engine refuses rules that would bring secrets there. A handshake makes 16
+  guarded allocations instead of 25, and takes 1.19 ms instead of 1.28 on Babashka (JVM: 0.92
+  instead of 1.01).
+- Work item 5: CI runs `make test`, `test-ffi`, `test-clj` and `test-asan` on macOS (ARM) and
+  Linux (x86-64, AVX2), on every push to `main` and every pull request. Green since its first
+  run. Not in CI: `make test-asan-sodium`, and the AVX-512 backend unless the runner has it.
 
 ## Open questions
 

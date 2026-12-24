@@ -62,19 +62,20 @@
 
 ;; ---------------------------------------------------------------------------
 ;; SymmetricState: an atom of
-;;   :transcript  a deck cipher with an empty key, i.e. the running hash
+;;   :transcript  a deck cipher with an empty key, i.e. the running hash. It
+;;                absorbs only what the protocol makes public
 ;;   :ck, :k      the chaining key, and the key for encrypt-and-hash! (or nil)
 ;;   :keys        the native memory that ck and k are the halves of
 ;; ---------------------------------------------------------------------------
 
 (defn- mix-hash! [sym data trailer]
-  (fd/absorb! (:transcript @sym) data (trailers trailer)))
+  (fd/transcript-absorb! (:transcript @sym) data (trailers trailer)))
 
 (defn- get-hash
   "h, read from a clone so that the transcript doesn't move."
   [sym]
-  (with-native [copy (fd/clone (:transcript @sym))]
-    (fd/duplex! copy nil (:hash trailers) 32)))
+  (with-native [copy (fd/transcript-clone (:transcript @sym))]
+    (fd/transcript-squeeze! copy (:hash trailers) 32)))
 
 (defn- wipe-symmetric! [sym]
   (let [{:keys [transcript keys]} @sym]
@@ -83,7 +84,7 @@
     (fd/destroy! keys)))
 
 (defn- init-symmetric []
-  (let [sym (atom {:transcript (fd/deck nil)})]
+  (let [sym (atom {:transcript (fd/transcript)})]
     (mix-hash! sym (utf8 protocol-name) :protocol)
     (swap! sym assoc :ck (get-hash sym)) ; ck starts as h, as in Noise
     sym))

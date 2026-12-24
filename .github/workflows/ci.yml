@@ -58,7 +58,7 @@ jobs:
       - run: make test
       - run: make test-ffi
       - run: make test-clj
-      - run: make test-asan
+      - run: make -j4 test-asan
 
   linux:
     runs-on: ubuntu-latest
@@ -96,4 +96,4 @@ jobs:
       - run: make test
       - run: make test-ffi
       - run: make test-clj
-      - run: make test-asan
+      - run: make -j4 test-asan

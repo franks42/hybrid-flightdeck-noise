@@ -19,11 +19,13 @@
  :constants {:tag-bytes 32 ; twice the security level, so tags also commit
              :key-max   {:c flightdeck_key_len_max :args [FLIGHTDECK_TURBOSHAKE128]}}
 
- ;; Memory that holds key material. A structure is copied to clone it.
+ ;; Memory that holds key material is guarded, unless it is :public: then no operation can
+ ;; mix it with guarded memory, or give it a secret. A structure is copied to clone it.
  :memory
  {:deck {:struct :flightdeck    :size-fn hfn_sizeof_flightdeck}
   :bo   {:struct :flightdeck_bo :size-fn hfn_sizeof_flightdeck_bo}
-  :key  {:bytes 64 :views {:key-half [[0 32] [32 32]]}}}
+  :key  {:bytes 64 :views {:key-half [[0 32] [32 32]]}}
+  :transcript {:struct :flightdeck :size-fn hfn_sizeof_flightdeck :public true}}
 
  :operations
  {deck
@@ -75,6 +77,41 @@
   key-halves
   {:doc "The two 32-byte halves of a native key, as views: only the whole key is destroyed."
    :views :key, :args [k]}
+
+  transcript
+  {:doc "A deck cipher with an empty key, as a hash of public data. It lives in plain memory and takes only byte arrays."
+   :c flightdeck_init, :args []
+   :params {deck    {:new :transcript}
+            variant {:enum FLIGHTDECK_TURBOSHAKE128}
+            key     {:null-if-zero key_len}
+            key_len {:value 0}}
+   :returns deck}
+
+  transcript-clone
+  {:doc "A copy of transcript t that goes its own way from here."
+   :copy :transcript, :args [t]}
+
+  transcript-absorb!
+  {:doc "Absorb the byte array `in` with a trailer."
+   :c flightdeck_duplex, :args [t in trailer]
+   :params {deck    {:use :transcript :arg t}
+            out     {:null-if-zero out_len}
+            out_len {:value 0}
+            in      {:in in :only-bytes true}
+            in_len  {:length-of in}
+            trailer {:int trailer :range [1 31] :error :bad-trailer}}
+   :returns nil}
+
+  transcript-squeeze!
+  {:doc "Absorb nothing with a trailer, then squeeze n bytes. The transcript moves on: use a clone to read a hash."
+   :c flightdeck_duplex, :args [t trailer n]
+   :params {deck    {:use :transcript :arg t}
+            out     {:out out_len}
+            out_len {:int n :range [1 2147483647] :error :bad-length}
+            in      {:null-if-zero in_len}
+            in_len  {:value 0}
+            trailer {:int trailer :range [1 31] :error :bad-trailer}}
+   :returns out}
 
   bo
   {:doc "A new Deck-BO session under key k, with 32-byte tags."

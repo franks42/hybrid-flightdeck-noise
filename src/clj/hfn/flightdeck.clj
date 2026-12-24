@@ -9,7 +9,8 @@
    checked first; errors are ex-info with a :type in this namespace.
 
    - Structures and derived keys hold key material: they live in libsodium's
-     guarded memory (sodium_malloc). Release them with destroy!.
+     guarded memory (sodium_malloc). Transcripts hash public data only, and
+     live in plain memory. Release all of them with destroy!.
    - Inputs are byte arrays, nacljc secrets (read in place) or native keys.
      Byte arrays pass through scratch memory that is wiped after the call.
    - A structure is mutable: every ...! call moves it forward. A second thread
@@ -51,6 +52,12 @@
 (def duplex!     (bindgen/operation b 'duplex!))
 (def duplex-key! (bindgen/operation b 'duplex-key!))
 (def key-halves  (bindgen/operation b 'key-halves))
+
+;; The same, unkeyed, for public data
+(def transcript          (bindgen/operation b 'transcript))
+(def transcript-clone    (bindgen/operation b 'transcript-clone))
+(def transcript-absorb!  (bindgen/operation b 'transcript-absorb!))
+(def transcript-squeeze! (bindgen/operation b 'transcript-squeeze!))
 
 ;; Deck-BO sessions
 (def bo          (bindgen/operation b 'bo))
