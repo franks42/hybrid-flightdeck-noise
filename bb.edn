@@ -1,5 +1,5 @@
 {:paths ["src/clj" "tests/clj"]
- :deps  {com.github.franks42/nacljc {:mvn/version "0.7.0-SNAPSHOT"}}
+ :deps  {com.github.franks42/nacljc {:mvn/version "0.7.0"}}
  :tasks
  {test:bb  {:doc  "Port tests on Babashka (needs make flightdeck-shared)"
             :requires ([hfn.run-tests :as t])

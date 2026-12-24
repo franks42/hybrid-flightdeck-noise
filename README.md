@@ -26,8 +26,7 @@ make test                           # runs the demo, then checks the test vector
 c-flightdeck alone, for a port that does the protocol itself (see [HANDOFF.md](HANDOFF.md)).
 
 The same protocol in Clojure, for Babashka and the JVM (JDK 25+), with C only for the
-primitives. It needs [nacljc](https://github.com/franks42/nacljc) 0.7.0-SNAPSHOT, which isn't
-on Clojars yet: run `bb install` in a checkout of it first.
+primitives. X-Wing comes from [nacljc](https://github.com/franks42/nacljc), fetched from Clojars:
 
 ```sh
 make test-clj                       # vectors, the demo's scenarios, and the FFI guards

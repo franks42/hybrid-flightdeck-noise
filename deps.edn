@@ -1,6 +1,5 @@
 {:paths ["src/clj"]
- ;; Not on Clojars yet: run `bb install` in a nacljc checkout (call-with-secret-pointer).
- :deps  {com.github.franks42/nacljc {:mvn/version "0.7.0-SNAPSHOT"}}
+ :deps  {com.github.franks42/nacljc {:mvn/version "0.7.0"}}
  :aliases
  {:test {:extra-paths ["tests/clj"]
          :extra-deps  {cheshire/cheshire {:mvn/version "5.13.0"}}

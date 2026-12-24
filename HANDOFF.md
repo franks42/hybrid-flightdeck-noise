@@ -23,7 +23,7 @@ byte on Babashka, and preferably on JVM Clojure too.
 - Steps 1 to 3 done: `src/clj/hfn/flightdeck.clj` (binding), `src/clj/hfn/core.clj`
   (protocol), `tests/clj/` (vectors, demo scenarios, guards). `make test-clj` passes on
   Babashka 1.13.232 and on the JVM (JDK 25), and reproduces `vectors/vectors.json`.
-- Needs the unreleased nacljc 0.7.0-SNAPSHOT, for `call-with-secret-pointer`: run `bb install` in a nacljc checkout.
+- Needs nacljc 0.7.0 or later (on Clojars since 2026-12-23), for `call-with-secret-pointer`.
 - Not done: the EDN-generated binding, which can now be checked against the hand-written one.
 
 ## Decisions
