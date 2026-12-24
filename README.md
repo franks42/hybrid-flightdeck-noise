@@ -58,5 +58,5 @@ c-flightdeck alone, for a port that does the protocol itself (see [HANDOFF.md](H
 
 ## License
 
-ISC, the same license as libsodium: see [LICENSE](LICENSE). The c-flightdeck submodule keeps
-its own MIT license.
+MIT, like c-flightdeck: see [LICENSE](LICENSE). libsodium, which is linked but not
+included, is under the ISC license.
