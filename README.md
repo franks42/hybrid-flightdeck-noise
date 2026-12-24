@@ -1,7 +1,8 @@
 # hybrid-flightdeck-noise
 
-A small **learning POC**: the post-quantum `KKnoss` handshake from Trevor Perrin's draft
-`mlkem` modifier for Noise (as in [Moxie Marlinspike's hybrid post-quantum Noise](https://confer.to/blog/2026/12/hybrid-noise/)),
+A small **learning POC**: the post-quantum `KKnoss` handshake from Trevor Perrin's
+[draft `mlkem` modifier for Noise](https://github.com/noiseprotocol/noise_update/blob/main/NoiseMLKEM.md)
+(as in [Moxie Marlinspike's hybrid post-quantum Noise](https://confer.to/blog/2026/12/hybrid-noise/)),
 rebuilt on two of Frank Denis's libraries:
 
 - **X-Wing** (ML-KEM-768 + X25519) from [libsodium](https://github.com/jedisct1/libsodium) ≥ 1.0.22, as the hybrid KEM;
@@ -55,4 +56,7 @@ c-flightdeck alone, for a port that does the protocol itself (see [HANDOFF.md](H
 | `HANDOFF.md` | plan for a Babashka port |
 | `third_party/c-flightdeck` | git submodule |
 
-No license has been chosen yet. c-flightdeck is MIT, libsodium ISC.
+## License
+
+ISC, the same license as libsodium: see [LICENSE](LICENSE). The c-flightdeck submodule keeps
+its own MIT license.

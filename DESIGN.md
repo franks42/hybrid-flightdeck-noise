@@ -6,7 +6,7 @@ checks a port.
 
 ## What it is
 
-The `KKnoss` handshake from Trevor Perrin's draft `mlkem` modifier for Noise, as also
+The `KKnoss` handshake from Trevor Perrin's [draft `mlkem` modifier for Noise](https://github.com/noiseprotocol/noise_update/blob/main/NoiseMLKEM.md), as also
 implemented by Moxie Marlinspike's `noise-hybrid`, with two substitutions:
 
 | | Noise / noise-hybrid | here |

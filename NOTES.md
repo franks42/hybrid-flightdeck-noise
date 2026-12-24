@@ -52,7 +52,7 @@ Keccak is already there.
 
 [Hybrid post-quantum Noise](https://confer.to/blog/2026/12/hybrid-noise/) (December 13) and
 [noise-hybrid](https://github.com/moxie0/noise-hybrid) (Java, TypeScript, Rust): Trevor
-Perrin's draft `mlkem` modifier replaces every Diffie-Hellman token with a KEM. The KEM is a
+Perrin's [draft `mlkem` modifier](https://github.com/noiseprotocol/noise_update/blob/main/NoiseMLKEM.md) replaces every Diffie-Hellman token with a KEM. The KEM is a
 hybrid of ML-KEM-768 or -1024 with X448, P-384 or P-521. Static keys authenticate by
 decapsulating, so there are no signatures in the handshake.
 
