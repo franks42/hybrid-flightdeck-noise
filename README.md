@@ -59,12 +59,12 @@ make test-clj                       # vectors, scenarios, FFI guards, and live r
 | `tests/vectors.c`, `vectors/vectors.json` | deterministic test vectors for ports |
 | `tests/ffi_check.py` | drives the shared library through FFI and checks the vectors |
 | `src/clj/hfn/core.clj` | the protocol again, in Clojure |
-| `src/clj/hfn/flightdeck.clj` | the checked c-flightdeck binding it uses |
+| `src/clj/hfn/flightdeck.clj` | the checked c-flightdeck binding it uses, generated from the two files below |
 | `src/clj/hfn/flightdeck.api.edn`, `flightdeck.rules.edn` | the c-flightdeck API as data: facts from the header, rules from its comments |
-| `src/clj/hfn/bindgen.clj`, `flightdeck_gen.clj` | the same binding, generated from that data |
+| `src/clj/hfn/bindgen.clj` | the engine that checks that data and generates the binding from it |
 | `src/flightdeck_sizes.c` | struct sizes for that binding |
 | `tests/clj/` | the port's tests |
-| `tests/flightdeck_driver.c` | FlightDeck called natively from C: what the bindings are compared with |
+| `tests/flightdeck_driver.c` | FlightDeck called natively from C: what the binding is compared with |
 | `DESIGN.md` | the specification, and what is authenticated when |
 | `NOTES.md` | the discussion this came out of, with sources |
 | `HANDOFF.md` | plan for a Babashka port |

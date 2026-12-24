@@ -26,15 +26,14 @@ byte on Babashka, and preferably on JVM Clojure too.
 - Needs nacljc 0.7.0 or later (on Clojars since 2026-12-23), for `call-with-secret-pointer`.
 - EDN-generated binding done: `flightdeck.api.edn` (facts, generated from the header by
   clang: `bb gen:api`) plus `flightdeck.rules.edn` (the comments' rules, by hand) give
-  `hfn.flightdeck-gen`, through the engine in `src/clj/hfn/bindgen.clj`. The whole port runs
-  on it with the same vectors. `hfn.core` still uses the hand-written binding.
-- Both bindings are tested against C that uses the headers natively: the same random calls
+  `hfn.flightdeck`, through the engine in `src/clj/hfn/bindgen.clj`. The whole port runs
+  on it. The hand-written binding it replaced is in git, at `3041873`.
+- The binding is tested against C that uses the headers natively: the same random calls
   through `tests/flightdeck_driver.c`, the limits at which C aborts, and live handshakes
   with `libhfn` in both roles.
 
 ## Open questions
 
-- Should `hfn.core` switch to the generated binding, and the hand-written one go? Suggestion: yes. Native C is now the reference for the tests, so the hand-written one is no longer needed for that.
 - Should `hfn.bindgen` become its own library, or a part of nacljc? Suggestion: first try it on a second C API, such as a few libsodium functions that nacljc wraps by hand.
 
 ## Decisions
@@ -45,6 +44,7 @@ byte on Babashka, and preferably on JVM Clojure too.
 - 2026-12-23: The Clojure code lives in this repo — next to the C reference and the vectors.
 - 2026-12-23: Two EDN files, facts and rules — the facts can be regenerated when the header changes, and rules that no longer fit stop the binding from loading.
 - 2026-12-23: Native C is the reference for the bindings (Frank) — two bindings by the same author over the same FFI can share a mistake.
+- 2026-12-23: The port uses the generated binding, and the hand-written one is gone — native C replaced it as the reference.
 
 ## Step 0: build and run on the Mac
 

@@ -1,43 +1,11 @@
 (ns hfn.bindgen-test
   "The checks that stop rules that don't fit the header from loading. What the
-   generated binding does is compared with C in hfn.native-test."
+   binding does is compared with C in hfn.native-test."
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
-            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [hfn.bindgen :as bindgen]
-            [hfn.flightdeck :as fd]
-            [hfn.flightdeck-gen :as gen]
             [hfn.test-util :refer [error-type]]))
-
-(def ^:private both
-  "Hand-written var -> its generated counterpart."
-  {#'fd/deck gen/deck, #'fd/clone gen/clone, #'fd/absorb! gen/absorb!, #'fd/duplex! gen/duplex!
-   #'fd/duplex-key! gen/duplex-key!, #'fd/key-halves gen/key-halves, #'fd/bo gen/bo
-   #'fd/bo-absorb! gen/bo-absorb!, #'fd/encrypt! gen/encrypt!, #'fd/decrypt! gen/decrypt!
-   #'fd/destroy! gen/destroy!})
-
-(def ^:private calls
-  "How often the generated binding ran in place of the hand-written one."
-  (atom 0))
-
-(defn with-generated-binding
-  "Call f while hfn.flightdeck's functions, and so the whole port, are the
-   generated ones."
-  [f]
-  (reset! calls 0)
-  (let [result (with-redefs-fn (update-vals both (fn [g] (fn [& xs] (swap! calls inc) (apply g xs)))) f)]
-    (assert (pos? @calls) "the generated binding was never called")
-    result))
-
-(deftest same-api
-  (is (= (set (keys (ns-publics 'hfn.flightdeck-gen)))
-         (disj (set (keys (remove #(str/starts-with? (name (key %)) "->") (ns-publics 'hfn.flightdeck))))
-               'implementation 'tag-bytes))))
-
-(deftest rules-agree-with-the-library
-  (is (= 160 (@#'fd/-key-len-max 0)) ":max of a key")
-  (is (= 32 fd/tag-bytes (get-in @#'gen/b [:constants :tag-bytes]))))
 
 ;; ---- rules that don't fit are refused ----
 

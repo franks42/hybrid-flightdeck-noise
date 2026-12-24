@@ -1,7 +1,6 @@
 (ns hfn.native-test
   "The FlightDeck binding against C code that uses flightdeck.h natively
-   (tests/flightdeck_driver.c). Runs on both the hand-written and the generated
-   binding."
+   (tests/flightdeck_driver.c)."
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.java.shell :as sh]
@@ -17,7 +16,7 @@
 (defn- arg [x] (cond (not (bytes? x)) x, (zero? (count x)) "-", :else (hex x)))
 
 (deftest struct-sizes
-  (is (= (str (@#'fd/-sizeof-deck) " " (@#'fd/-sizeof-bo)) (str/trim (:out (driver [["sizes"]]))))))
+  (is (= (str/join " " (map (:sizes @#'fd/b) [:deck :bo])) (str/trim (:out (driver [["sizes"]]))))))
 
 ;; ---- the same random calls give the same bytes ----
 
