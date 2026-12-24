@@ -12,8 +12,9 @@
      guarded memory (sodium_malloc). Release them with destroy!.
    - Inputs are byte arrays, nacljc secrets (read in place) or native keys.
      Byte arrays pass through scratch memory that is wiped after the call.
-   - A structure is mutable: every ...! call moves it forward. Never use one
-     from two threads at the same time, nor destroy it while it is in use."
+   - A structure is mutable: every ...! call moves it forward. A second thread
+     that uses it during a call gets ::in-use. Destroying it is always safe:
+     the memory is freed when the running call is done."
   (:require [babashka.ffi :as ffi]
             [hfn.bindgen :as bindgen]))
 

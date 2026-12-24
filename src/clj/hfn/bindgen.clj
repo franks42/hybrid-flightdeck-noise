@@ -38,9 +38,13 @@
 ;; Native memory
 ;; ---------------------------------------------------------------------------
 
-;; state is an atom, shared with every view: the structure's phase (:ready if
-;; its kind declares no :phases), or false once it is freed. Using ptr after that
-;; crashes the process: go through live-ptr.
+;; state is an atom, shared with every view:
+;;   :phase      where a structure is in its order of calls (:ready if its kind has no :phases)
+;;   :users      how many calls are using the memory now
+;;   :exclusive  is the one user changing it?
+;;   :dead       destroyed: no new call may start
+;;   :root       the pointer to free, once it is dead and has no users
+;; Using ptr after that crashes the process: a call must claim! the memory first.
 (deftype Native [ptr n kind state]
   Object
   (toString [_] (str "#hfn/native{:kind " kind " :bytes " n "}")))
@@ -52,28 +56,54 @@
   [{:keys [error-ns]} type msg]
   (throw (ex-info (str "hfn: " msg) {:type (keyword (name error-ns) (name type))})))
 
-(defn- live-ptr [b x kind]
+(defn- check-live [b x kind]
   (when-not (and (instance? Native x) (= kind (.-kind ^Native x)))
     (fail b :bad-input (str "expected a native " (name kind))))
-  (when-not @(.-state ^Native x)
-    (fail b :destroyed (str "this " (name kind) " was destroyed")))
-  (.-ptr ^Native x))
+  (when (:dead @(.-state ^Native x))
+    (fail b :destroyed (str "this " (name kind) " was destroyed"))))
 
-(defn- enter-phase! [^Native x phase]
-  (swap! (.-state x) #(and % phase)))
+(defn- phase-of [^Native x] (:phase @(.-state x)))
+(defn- enter-phase! [^Native x phase] (swap! (.-state x) assoc :phase phase))
+
+(defn- claim!
+  "Keep x from being freed, and from being used in a conflicting way, until
+   release!. Reading can be shared; changing it can't."
+  [b ^Native x exclusive?]
+  (let [free?   (fn [{:keys [users exclusive dead]}]
+                  (not (or dead exclusive (and exclusive? (pos? users)))))
+        [old _] (swap-vals! (.-state x) #(if (free? %) (assoc % :users (inc (:users %)) :exclusive exclusive?) %))]
+    (when-not (free? old)
+      (check-live b x (.-kind x))
+      (fail b :in-use (str "another call is using this " (name (.-kind x)))))))
+
+(defn- free-if-unused! [{:keys [users dead root]}]
+  (when (and dead (zero? users)) (-free root)))
+
+(defn- release! [^Native x]
+  (free-if-unused! (swap! (.-state x) #(assoc % :users (dec (:users %)) :exclusive false))))
+
+(defn- call-with-claims
+  "Call (f claim), where (claim x exclusive?) lasts until f returns."
+  [b f]
+  (let [claimed (volatile! ())]
+    (try
+      (f (fn [x exclusive?] (claim! b x exclusive?) (vswap! claimed conj x)))
+      (finally (run! release! @claimed)))))
 
 (defn- guarded [b kind]
   (let [n (get-in b [:sizes kind])
         p (-malloc n)]
     (when (ffi/null? p) (fail b :out-of-memory "sodium_malloc failed"))
-    (->Native (ffi/reinterpret p n) n kind (atom :ready))))
+    (->Native (ffi/reinterpret p n) n kind (atom {:phase :ready :users 0 :exclusive false :dead false :root p}))))
 
-(defn- destroy! [b x]
+(defn- destroy!
+  "No new call can use x from here on. If one is using it now, that call frees it."
+  [b x]
   (when (some? x)
     (when-not (and (instance? Native x) (contains? (:memory b) (.-kind ^Native x)))
       (fail b :bad-input "expected native memory that can be destroyed"))
-    (when (first (reset-vals! (.-state ^Native x) false))
-      (-free (.-ptr ^Native x))))
+    (let [[old new] (swap-vals! (.-state ^Native x) assoc :dead true)]
+      (when-not (:dead old) (free-if-unused! new))))
   nil)
 
 (defn- call-with-scratch
@@ -324,6 +354,12 @@
   (edn/read-string (slurp (or (io/resource path)
                               (throw (ex-info (str "hfn: no " path " on the classpath") {:type ::not-found}))))))
 
+(defn- platform-problems
+  "Lengths that C writes are read as 8 bytes, whether size_t or unsigned long long."
+  [size-of-type]
+  (for [t [:size_t :ulong] :let [n (size-of-type t)] :when (not= 8 n)]
+    (str (name t) " has " n " bytes on this platform; only 8 is supported")))
+
 (defn binding-from
   "A binding of library lib from API and rules data. Throws ::bad-rules, with
    all :problems, if they don't fit together."
@@ -333,6 +369,7 @@
                     (throw (ex-info (str "hfn: the rules don't fit the API:\n  " (str/join "\n  " ps))
                                     {:type ::bad-rules :problems (vec ps)}))))
         size-of (fn [f] ((ffi/cfn lib (str f) [] (ffi-types (get-in api [:functions f :returns] :size_t)))))
+        _       (check (platform-problems ffi/sizeof))
         _       (check (constant-problems api rules))
         rules   (update rules :constants update-vals #(if (map? %) (size-of (:c %)) %))]
     (check (problems api rules))
@@ -366,48 +403,52 @@
 
 (defn- lend
   "Call (f pointer) for a whole input, already checked."
-  [b alloc x f]
+  [alloc x f]
   (let [n (input-length x)]
     (cond (zero? n)      (f ffi/null)
           (bytes? x)     (let [p (alloc n)] (ffi/write-array p :char x) (f p))
           (na/secret? x) (na/call-with-secret-pointer x f)
-          :else          (f (live-ptr b x (.-kind ^Native x))))))
+          :else          (f (.-ptr ^Native x)))))
 
 (defn- lend-all
   "Call (f {argument pointer}) with every input lent at the same time."
-  [b alloc inputs f]
+  [alloc inputs f]
   (if-let [[[arg x] & more] (seq inputs)]
-    (lend b alloc x (fn [p] (lend-all b alloc more #(f (assoc % arg p)))))
+    (lend alloc x (fn [p] (lend-all alloc more #(f (assoc % arg p)))))
     (f {})))
 
 (defn- checker
-  "A function that checks the argument a rule uses, or nil."
+  "A function of the arguments and claim (see call-with-claims) that checks the
+   argument a rule uses, or nil."
   [b const rule stated]
   (case (rule-kind rule)
     :use (let [{:keys [use arg]} rule
                allowed (:when rule)]
-           #(let [x (% arg)]
-              (live-ptr b x use)
-              (when (and allowed (not (allowed @(.-state ^Native x))))
-                (fail b :out-of-order (str "this " (name use) " is " (name @(.-state ^Native x)) ", not "
+           #(let [x (%1 arg)]
+              (check-live b x use)
+              (%2 x true)
+              (when (and allowed (not (allowed (phase-of x))))
+                (fail b :out-of-order (str "this " (name use) " is " (name (phase-of x)) ", not "
                                            (str/join " or " (map name allowed)))))))
     :choice (let [{:keys [choice of]} rule]
-              #(when-not (contains? of (% choice))
-                 (fail b :bad-input (str choice " must be one of " (str/join ", " (keys of))))))
+              (fn [env _]
+                (when-not (contains? of (env choice))
+                  (fail b :bad-input (str choice " must be one of " (str/join ", " (keys of)))))))
     :int (let [{:keys [int range error]} rule
                [lo hi] (map const range)]
-           #(let [x (% int)]
-              (when-not (and (int? x) (<= lo x hi))
-                (fail b (or error :bad-input) (str int " must be an integer from " lo " to " hi)))))
+           (fn [env _]
+             (let [x (env int)]
+               (when-not (and (int? x) (<= lo x hi))
+                 (fail b (or error :bad-input) (str int " must be an integer from " lo " to " hi))))))
     :in  (let [{:keys [in only-bytes too-short]} rule
                exact (or stated (const (:bytes rule)))
                most  (const (:max rule))
                least (const (or (:drop-last rule) (:take-last rule) (:min rule) 0))]
-           #(let [x (% in)]
+           #(let [x (%1 in)]
               (when-not (or (bytes? x)
                             (and (not only-bytes) (or (nil? x) (na/secret? x) (readable-native? b x))))
                 (fail b :bad-input (str in " must be a byte array" (when-not only-bytes ", a secret or a native key"))))
-              (when (instance? Native x) (live-ptr b x (.-kind ^Native x)))
+              (when (instance? Native x) (%2 x false))
               (let [n (input-length x)]
                 (when (and exact (not= n exact)) (fail b :bad-length (str in " must be " exact " bytes, got " n)))
                 (when (and most (> n most)) (fail b :bad-length (str in " is longer than " most " bytes")))
@@ -466,8 +507,8 @@
                               :else           (const out))
                         (or (const plus) 0)
                         (- (or (const minus) 0)))))]
-    (fn [env]
-      (run! #(% env) checks)
+    (fn [env claim]
+      (run! #(% env claim) checks)
       (let [memory (volatile! {})]
         (try
           (doseq [p news] (vswap! memory assoc p (guarded b (:new (params p)))))
@@ -477,12 +518,12 @@
                    out-ptr  (merge (update-vals out-size alloc)
                                    (into {} (map (fn [p] [p (alloc 8)])) (concat (vals lengths) choices)))
                    result   (lend-all
-                             b alloc (map (juxt identity env) in-args)
+                             alloc (map (juxt identity env) in-args)
                              (fn [in-ptr]
                                (apply call
                                       (for [p names :let [r (params p)]]
                                         (case (rule-kind r)
-                                          :use (live-ptr b (env (:arg r)) (:use r))
+                                          :use (.-ptr ^Native (env (:arg r)))
                                           :new (.-ptr ^Native (@memory p))
                                           (:out :length-out :out-choice) (out-ptr p)
                                           (:null :null-if-zero) ffi/null
@@ -534,26 +575,28 @@
             (throw (ex-info (str "hfn: no operation " op-name) {:type ::not-found})))
         x   (first args)
         run (cond
-              copy  (fn [env]
-                      (let [p (live-ptr b (env x) copy)
-                            m (guarded b copy)]
-                        (ffi/copy p (.-ptr ^Native m) (.-n ^Native m))
-                        (enter-phase! m @(.-state ^Native (env x)))
+              copy  (fn [env claim]
+                      (check-live b (env x) copy)
+                      (claim (env x) false)
+                      (let [m (guarded b copy)]
+                        (ffi/copy (.-ptr ^Native (env x)) (.-ptr ^Native m) (.-n ^Native m))
+                        (enter-phase! m (phase-of (env x)))
                         m))
-              views (fn [env]
+              views (fn [env _]
                       (let [k (env x)
-                            p (live-ptr b k views)]
+                            _ (check-live b k views)
+                            p (.-ptr ^Native k)]
                         (vec (for [[kind parts] (get-in b [:memory views :views]), [off n] parts]
                                (->Native (ffi/slice p off n) n kind (.-state ^Native k))))))
-              free  (fn [env] (destroy! b (env x)))
-              phase (fn [env]
-                      (live-ptr b (env x) phase)
-                      @(.-state ^Native (env x)))
+              free  (fn [env _] (destroy! b (env x)))
+              phase (fn [env _]
+                      (check-live b (env x) phase)
+                      (phase-of (env x)))
               :else (call-operation b op))]
     (fn [& xs]
       (when-not (= (count args) (count xs))
         (throw (ex-info (str "hfn: " op-name " takes " args) {:type ::arity})))
-      (run (zipmap args xs)))))
+      (call-with-claims b #(run (zipmap args xs) %)))))
 
 (defn document!
   "Give the vars of namespace ns-sym the docstrings and arglists of the

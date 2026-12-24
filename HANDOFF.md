@@ -46,13 +46,18 @@ byte on Babashka, and preferably on JVM Clojure too.
   declare phases, every operation says when it is allowed and what follows, and the engine
   refuses rules with missing or unreachable phases. Streams work in both directions with native C.
   C itself accepts these calls out of order. Where it doesn't, `flightdeck_squeeze`, the rule
-  and C agree. Not covered: rules that involve two structures, or two threads.
+  and C agree. Not covered: rules that involve two structures.
 - To try next, besides the work items in the review below: a library that isn't about crypto
   (strings, memory that C allocates, callbacks), and wiping the stack.
 - Work item 1 of the review done: no production code accepts a test seed. C has the hook only
   with `-DHFN_TEST_VECTORS` (`build/vectors`, and `libhfn_vectors` for `make test-ffi`); the
   normal `libhfn`, which the interop tests use, doesn't contain it. In Clojure the vector
   tests replace the port's two private sources of randomness. The vectors are unchanged.
+- Work item 4: every call now claims the memory it uses. `destroy!` during a call closes the
+  memory to new calls, and the running call frees it; a second call on the same structure gets
+  `:in-use`; keys can be read by several calls at once. This also closes the gap between
+  checking a stream's phase and using it. Loading is refused where `size_t` isn't 8 bytes.
+  Not covered: `hfn.core`'s handshake object, which is still for one thread at a time.
 - Work item 5: `.github/workflows/ci.yml` is written, but hasn't run yet.
 
 ## Open questions

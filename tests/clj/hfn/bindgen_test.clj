@@ -5,7 +5,9 @@
             [clojure.java.io :as io]
             [clojure.test :refer [deftest is testing]]
             [hfn.bindgen :as bindgen]
-            [hfn.test-util :refer [error-type]]))
+            [hfn.flightdeck :as fd]
+            [hfn.test-util :refer [error-type hex]]
+            [nacljc.core :as na]))
 
 ;; ---- rules that don't fit are refused ----
 
@@ -54,3 +56,73 @@
   (testing "and stops the binding from loading"
     (is (= ::bindgen/bad-rules
            (error-type #(bindgen/binding-from nil (update api :functions dissoc 'flightdeck_init) rules))))))
+
+(deftest only-64-bit-lengths
+  (is (= [] (#'bindgen/platform-problems (constantly 8))))
+  (is (= 2 (count (#'bindgen/platform-problems (constantly 4))))))
+
+;; ---- memory that is used and destroyed at the same time ----
+
+(defn- during
+  "Operation op-name, with (f) called while its C function runs."
+  [op-name f]
+  (let [b @#'fd/b
+        c (get-in b [:operations op-name :c])]
+    (bindgen/operation (update-in b [:c-functions c] (fn [g] (fn [& args] (f) (apply g args)))) op-name)))
+
+(defn- counting-frees
+  "Call (f frees), where @frees counts what goes back to sodium_free."
+  [f]
+  (let [frees (atom 0), free @#'bindgen/-free]
+    (with-redefs [bindgen/-free (fn [p] (swap! frees inc) (free p))]
+      (f frees))))
+
+(deftest destroying-during-a-call
+  (counting-frees
+   (fn [frees]
+     (let [d (fd/deck nil), same (fd/deck nil), in (byte-array 100)
+           seen (atom nil)
+           duplex! (during 'duplex! #(do (fd/destroy! d)
+                                         (fd/destroy! d)
+                                         (reset! seen [@frees (error-type (fn [] (fd/absorb! d in 1)))])))]
+       (is (= (hex (fd/duplex! same in 3 32)) (hex (duplex! d in 3 32))) "the call completes")
+       (is (= [0 ::fd/destroyed] @seen) "not freed under C, but closed to new calls")
+       (is (= 1 @frees) "then freed, once")
+       (fd/destroy! d)
+       (is (= 1 @frees))
+       (fd/destroy! same))))
+  (testing "a key that is only read, through a view"
+    (counting-frees
+     (fn [frees]
+       (let [d (fd/deck nil), key (fd/duplex-key! d (byte-array 1) 3), [half] (fd/key-halves key)
+             seen (atom nil)
+             bo ((during 'bo #(do (fd/destroy! key) (reset! seen @frees))) half)]
+         (is (= [0 1] [@seen @frees]))
+         (run! fd/destroy! [d bo]))))))
+
+(deftest using-during-a-call
+  (let [d (fd/deck nil), key (fd/duplex-key! d (byte-array 1) 3), [half] (fd/key-halves key)
+        in (byte-array 10), seen (atom nil)]
+    ((during 'absorb! #(reset! seen (mapv error-type [(fn [] (fd/absorb! d in 1)) (fn [] (fd/clone d))]))) d in 1)
+    (is (= [::fd/in-use ::fd/in-use] @seen) "a structure has one user")
+    (fd/absorb! d in 1)
+    (fd/destroy! ((during 'bo #(fd/destroy! (fd/bo half))) half))
+    (is (nil? (fd/destroy! key)) "a key can be read twice at once")
+    (testing "a refused call lets go again"
+      (is (= ::fd/bad-trailer (error-type #(fd/absorb! d in 99))))
+      (is (nil? (fd/absorb! d in 1))))
+    (fd/destroy! d)))
+
+(deftest threads
+  (counting-frees
+   (fn [frees]
+     (dotimes [_ 100]
+       (let [d       (fd/deck nil)
+             in      (na/random-bytes 5000)
+             use!    #(loop [n 0] (let [e (error-type (fn [] (fd/absorb! d in 1)))]
+                                    (if (and (< n 10000) (contains? #{:no-throw ::fd/in-use} e)) (recur (inc n)) e)))
+             workers (doall (repeatedly 3 #(future (use!))))]
+         (Thread/sleep 0 (rand-int 500000))
+         (fd/destroy! d)
+         (is (= [::fd/destroyed] (distinct (map deref workers))))))
+     (is (= 100 @frees)))))
