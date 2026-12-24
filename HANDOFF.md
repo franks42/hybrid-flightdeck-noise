@@ -16,6 +16,23 @@ byte on Babashka, and preferably on JVM Clojure too.
   the vectors through the shared library. **Not yet built on macOS.**
 - Frank has libsodium 1.0.22 on his Mac.
 
+## Progress (December 23, 2026)
+
+- Step 0 done: `make test` passes on macOS (Apple silicon), libsodium 1.0.22 from Homebrew.
+  1.0.23 isn't needed: it adds signatures, and this handshake has none.
+- Steps 1 to 3 done: `src/clj/hfn/flightdeck.clj` (binding), `src/clj/hfn/core.clj`
+  (protocol), `tests/clj/` (vectors, demo scenarios, guards). `make test-clj` passes on
+  Babashka 1.13.232 and on the JVM (JDK 25), and reproduces `vectors/vectors.json`.
+- Needs the unreleased nacljc 0.7.0-SNAPSHOT, for `call-with-secret-pointer`: run `bb install` in a nacljc checkout.
+- Not done: the EDN-generated binding, which can now be checked against the hand-written one.
+
+## Decisions
+
+- 2026-12-23: Secrets are lent, not exported — new nacljc function `call-with-secret-pointer`; FlightDeck structs and derived keys live in `sodium_malloc` memory.
+- 2026-12-23: Struct sizes come from a C shim, `src/flightdeck_sizes.c` — they always match the loaded library.
+- 2026-12-23: Hand-written binding first — it gives an EDN generator something tested to be compared with.
+- 2026-12-23: The Clojure code lives in this repo — next to the C reference and the vectors.
+
 ## Step 0: build and run on the Mac
 
 ```sh

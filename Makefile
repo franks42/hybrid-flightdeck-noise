@@ -41,8 +41,11 @@ shared: build/libhfn.$(SHARED_EXT)
 
 # c-flightdeck alone as a shared library, for a port that binds FlightDeck directly
 # (the plan in HANDOFF.md) and gets X-Wing from nacljc.
-build/libflightdeck.$(SHARED_EXT): $(FLIGHTDECK)/src/flightdeck.c | build
-	$(CC) -O3 -fPIC -shared $(FLIGHTDECK)/src/flightdeck.c -o $@
+# flightdeck_sizes.c adds the structure sizes, which the library doesn't export.
+build/libflightdeck.$(SHARED_EXT): $(FLIGHTDECK)/src/flightdeck.c $(FLIGHTDECK)/src/flightdeck.h \
+		src/flightdeck_sizes.c | build
+	$(CC) -O3 $(WARNINGS) -I$(FLIGHTDECK)/src -fPIC -shared $(FLIGHTDECK)/src/flightdeck.c \
+		src/flightdeck_sizes.c -o $@
 
 flightdeck-shared: build/libflightdeck.$(SHARED_EXT)
 
@@ -51,10 +54,15 @@ test: build/demo build/vectors
 	./build/demo
 	./build/vectors | diff -u vectors/vectors.json - && echo "vectors match"
 
+# The Clojure port, on Babashka and on the JVM (JDK 25+).
+test-clj: flightdeck-shared
+	bb test:bb
+	bb test:jvm
+
 vectors: build/vectors
 	./build/vectors > vectors/vectors.json
 
 clean:
 	rm -rf build
 
-.PHONY: all shared flightdeck-shared test vectors clean
+.PHONY: all shared flightdeck-shared test test-clj vectors clean

@@ -25,6 +25,14 @@ make test                           # runs the demo, then checks the test vector
 `make shared` builds `libhfn` (the whole protocol, for FFI). `make flightdeck-shared` builds
 c-flightdeck alone, for a port that does the protocol itself (see [HANDOFF.md](HANDOFF.md)).
 
+The same protocol in Clojure, for Babashka and the JVM (JDK 25+), with C only for the
+primitives. It needs [nacljc](https://github.com/franks42/nacljc) 0.7.0-SNAPSHOT, which isn't
+on Clojars yet: run `bb install` in a checkout of it first.
+
+```sh
+make test-clj                       # vectors, the demo's scenarios, and the FFI guards
+```
+
 ## What the demo shows
 
 `./build/demo` runs each experiment and checks its own expectations:
@@ -51,6 +59,10 @@ c-flightdeck alone, for a port that does the protocol itself (see [HANDOFF.md](H
 | `demo/demo.c` | the experiments above |
 | `tests/vectors.c`, `vectors/vectors.json` | deterministic test vectors for ports |
 | `tests/ffi_check.py` | drives the shared library through FFI and checks the vectors |
+| `src/clj/hfn/core.clj` | the protocol again, in Clojure |
+| `src/clj/hfn/flightdeck.clj` | the checked c-flightdeck binding it uses |
+| `src/flightdeck_sizes.c` | struct sizes for that binding |
+| `tests/clj/` | the port's tests |
 | `DESIGN.md` | the specification, and what is authenticated when |
 | `NOTES.md` | the discussion this came out of, with sources |
 | `HANDOFF.md` | plan for a Babashka port |

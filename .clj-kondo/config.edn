@@ -1,0 +1,2 @@
+{:lint-as {nacljc.core/with-secret clojure.core/let
+           hfn.core/with-native    clojure.core/let}}

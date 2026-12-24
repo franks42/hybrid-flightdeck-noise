@@ -1,0 +1,12 @@
+{:paths ["src/clj" "tests/clj"]
+ :deps  {com.github.franks42/nacljc {:mvn/version "0.7.0-SNAPSHOT"}}
+ :tasks
+ {test:bb  {:doc  "Port tests on Babashka (needs make flightdeck-shared)"
+            :requires ([hfn.run-tests :as t])
+            :task (t/-main)}
+  test:jvm {:doc  "Port tests on JVM Clojure, JDK 25+ (needs make flightdeck-shared)"
+            :task (shell "clojure" "-M:test" "-m" "hfn.run-tests")}
+  lint     {:doc  "clj-kondo"
+            :task (shell "clj-kondo" "--lint" "src/clj" "tests/clj" "bb.edn" "deps.edn")}
+  fmt      {:doc  "cljfmt check"
+            :task (shell "cljfmt" "check" "src/clj" "tests/clj" "bb.edn" "deps.edn")}}}
