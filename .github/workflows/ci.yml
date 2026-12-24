@@ -1,0 +1,99 @@
+name: ci
+
+# Every step calls make or bb: the checks are defined there, the same here and locally.
+#
+#   lint   clj-kondo and cljfmt
+#   macos  ARM, with Homebrew's libsodium
+#   linux  x86-64, with libsodium built from a checksum-pinned tarball (Ubuntu's is too old)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  LIBSODIUM_VERSION: 1.0.22
+  LIBSODIUM_SHA256: adbdd8f16149e81ac6078a03aca6fc03b592b89ef7b5ed83841c086191be3349
+  # babashka.ffi on Linux needs the dynamically linked bb: the static one, which
+  # setup-clojure installs, can't load shared libraries.
+  BB_VERSION: 1.13.224
+  BB_LINUX_SHA256: 9640da489dbbeeb4830cd87f22e44e26af0f8313160c491c61d9c245e86206f6
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: DeLaGuardo/setup-clojure@13.6.0
+        with:
+          bb: 'latest'
+          clj-kondo: 'latest'
+          cljfmt: 'latest'
+      - run: bb lint
+      - run: bb fmt
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: DeLaGuardo/setup-clojure@13.6.0
+        with:
+          bb: 'latest'
+          cli: 'latest'
+      - name: Install libsodium (Homebrew)
+        run: |
+          brew install libsodium pkgconf
+          brew list --versions libsodium
+      - run: make test
+      - run: make test-ffi
+      - run: make test-clj
+      - run: make test-asan
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: DeLaGuardo/setup-clojure@13.6.0
+        with:
+          cli: 'latest'
+      - name: Install the dynamically linked bb (checksum-pinned)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/bb.tar.gz" \
+            "https://github.com/babashka/babashka/releases/download/v${BB_VERSION}/babashka-${BB_VERSION}-linux-amd64.tar.gz"
+          echo "${BB_LINUX_SHA256}  $RUNNER_TEMP/bb.tar.gz" | sha256sum --check --strict
+          sudo tar xzf "$RUNNER_TEMP/bb.tar.gz" -C /usr/local/bin bb
+          bb --version
+      - name: Build libsodium from source (checksum-pinned)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o libsodium.tar.gz \
+            "https://download.libsodium.org/libsodium/releases/libsodium-${LIBSODIUM_VERSION}.tar.gz"
+          echo "${LIBSODIUM_SHA256}  libsodium.tar.gz" | sha256sum --check --strict
+          tar xzf libsodium.tar.gz
+          cd "libsodium-${LIBSODIUM_VERSION}"
+          ./configure --prefix=/usr/local --disable-dependency-tracking
+          make -j"$(nproc)"
+          sudo make install
+          sudo ldconfig
+      - run: make test
+      - run: make test-ffi
+      - run: make test-clj
+      - run: make test-asan
