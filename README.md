@@ -1,0 +1,58 @@
+# hybrid-flightdeck-noise
+
+A small **learning POC**: the post-quantum `KKnoss` handshake from Trevor Perrin's draft
+`mlkem` modifier for Noise (as in [Moxie Marlinspike's hybrid post-quantum Noise](https://confer.to/blog/2026/12/hybrid-noise/)),
+rebuilt on two of Frank Denis's libraries:
+
+- **X-Wing** (ML-KEM-768 + X25519) from [libsodium](https://github.com/jedisct1/libsodium) ≥ 1.0.22, as the hybrid KEM;
+- **FlightDeck / Deck-BO** from [c-flightdeck](https://github.com/jedisct1/c-flightdeck), in place of Noise's hash, HKDF and AEAD,
+  so that the handshake and the encrypted session run on one Keccak-based design.
+
+> **Not for real data.** It's a home-made protocol, unreviewed, built to understand the
+> ideas. It's *Noise-pattern-inspired*, not Noise-compatible: it won't interoperate with
+> Noise or noise-hybrid. [DESIGN.md](DESIGN.md) lists the open questions.
+
+## Build and run
+
+```sh
+git clone --recurse-submodules https://github.com/franks42/hybrid-flightdeck-noise
+cd hybrid-flightdeck-noise
+brew install libsodium pkg-config   # libsodium 1.0.22 or later
+make test                           # runs the demo, then checks the test vectors
+```
+
+`make shared` builds `libhfn` (the whole protocol, for FFI). `make flightdeck-shared` builds
+c-flightdeck alone, for a port that does the protocol itself (see [HANDOFF.md](HANDOFF.md)).
+
+## What the demo shows
+
+`./build/demo` runs each experiment and checks its own expectations:
+
+1. **A normal handshake**: message 1 is 2,368 bytes plus the payload, message 2 is 2,304 plus
+   the payload; then transport messages both ways.
+2. **Tampering**: one flipped byte anywhere is caught, but a bad KEM ciphertext is only
+   caught by the *next* tag, because X-Wing returns a pseudorandom secret instead of an error.
+3. **Replay**: a recorded message 1 is accepted again. That's not new: classic Noise KK
+   replays too.
+4. **Forgery**: someone who knows only the public keys can write a message 1 that the
+   responder accepts. This *is* the cost of dropping `ss`. The forger still can't finish the
+   handshake, so the rule is: don't act on message 1's payload until the initiator's first
+   transport message has decrypted.
+5. **Wrong peer key**: the pre-message keys are bound into the transcript, so a responder
+   expecting someone else rejects message 1 at once.
+6. **API misuse** is refused.
+
+## Layout
+
+| path | |
+|---|---|
+| `src/hfn.h`, `src/hfn.c` | the protocol, about 500 lines of C |
+| `demo/demo.c` | the experiments above |
+| `tests/vectors.c`, `vectors/vectors.json` | deterministic test vectors for ports |
+| `tests/ffi_check.py` | drives the shared library through FFI and checks the vectors |
+| `DESIGN.md` | the specification, and what is authenticated when |
+| `NOTES.md` | the discussion this came out of, with sources |
+| `HANDOFF.md` | plan for a Babashka port |
+| `third_party/c-flightdeck` | git submodule |
+
+No license has been chosen yet. c-flightdeck is MIT, libsodium ISC.
