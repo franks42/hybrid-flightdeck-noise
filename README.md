@@ -30,6 +30,7 @@ primitives. X-Wing comes from [nacljc](https://github.com/franks42/nacljc), fetc
 
 ```sh
 make test-clj                       # vectors, scenarios, FFI guards, and live runs against the C code
+make test-ffi                       # the vectors through FFI, from Python
 make test-asan                      # the C code under AddressSanitizer, with exact-size buffers
 ```
 
@@ -59,6 +60,7 @@ make test-asan                      # the C code under AddressSanitizer, with ex
 | `demo/demo.c` | the experiments above |
 | `tests/vectors.c`, `vectors/vectors.json` | deterministic test vectors for ports |
 | `tests/ffi_check.py` | drives the shared library through FFI and checks the vectors |
+| `.github/workflows/ci.yml` | the checks on macOS (ARM) and Linux (x86-64) |
 | `src/clj/hfn/core.clj` | the protocol again, in Clojure |
 | `src/clj/hfn/flightdeck.clj` | the checked c-flightdeck binding it uses, generated from the two files below |
 | `src/clj/hfn/flightdeck.api.edn`, `flightdeck.rules.edn` | the c-flightdeck API as data: facts from the header, rules from its comments |

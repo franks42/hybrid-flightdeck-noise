@@ -4,7 +4,7 @@ Checks the shared library through FFI, the way Babashka will use it: opaque buff
 sizes from hfn_*_size(), only byte arrays and integers across the boundary.
 Recomputes the deterministic handshake and compares it with vectors/vectors.json.
 
-    python3 tests/ffi_check.py build/libhfn.so [path/to/libsodium.so]
+    python3 tests/ffi_check.py build/libhfn_vectors.so [path/to/libsodium.so]
 """
 import ctypes as C
 import json

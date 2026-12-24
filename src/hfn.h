@@ -59,7 +59,9 @@ typedef struct hfn_handshake {
     uint8_t       rs_pk[HFN_PK_BYTES];                    /* peer's static key, known in advance */
     uint8_t       e_pk[HFN_PK_BYTES], e_sk[HFN_SK_BYTES]; /* initiator's ephemeral key */
     uint8_t       re_pk[HFN_PK_BYTES];                    /* responder's copy of it */
-    const uint8_t *test_seed; /* NULL, except to generate test vectors (32 bytes) */
+#ifdef HFN_TEST_VECTORS
+    const uint8_t *test_seed; /* 32 bytes that replace all randomness, or NULL */
+#endif
 } hfn_handshake;
 
 /* The transport session: one Deck-BO session per direction. */
@@ -112,7 +114,14 @@ void hfn_handshake_hash(const hfn_handshake *hs, uint8_t h[HFN_HASH_BYTES]);
 size_t hfn_handshake_size(void);
 size_t hfn_session_size(void);
 
-/* Test vectors only: call after hfn_init(). `seed` (32 bytes) must outlive the handshake. */
+/*
+ * Only in builds with -DHFN_TEST_VECTORS, which exist to produce and check the vectors.
+ * Two handshakes with the same seed reuse the KEM's randomness, which breaks it.
+ * Call after hfn_init(). `seed` (32 bytes) must outlive the handshake. The macro changes
+ * the structure: everything that includes this header must be compiled with the same setting.
+ */
+#ifdef HFN_TEST_VECTORS
 void hfn_set_test_seed(hfn_handshake *hs, const uint8_t *seed);
+#endif
 
 #endif

@@ -28,14 +28,14 @@
 (def msg2-overhead (+ ct-bytes ct-bytes fd/tag-bytes fd/tag-bytes))
 
 (def ^:private trailers
-  "Domain separation: a different trailer for every use of FlightDeck."
+  "Domain separation: a different trailer for every use of FlightDeck.
+   15 is taken: the test vectors derive their randomness with it."
   {:protocol 3    ; the protocol name, absorbed first into h
    :premsg   5    ; the pre-message static keys
    :msg      7    ; bytes sent on the wire during the handshake
    :mixkey   9    ; a shared secret, absorbed under the chaining key
    :hash     11   ; reading h out of the transcript
-   :split    13   ; deriving the transport keys
-   :test     15}) ; deriving test randomness from a test seed
+   :split    13}) ; deriving the transport keys
 
 (defn- fail [type msg]
   (throw (ex-info (str "hfn: " msg) {:type type})))
@@ -123,23 +123,17 @@
 ;; Randomness and KEM
 ;; ---------------------------------------------------------------------------
 
-(defn- test-randomness
-  "Test vectors only: n bytes derived from the test seed and a label."
-  [test-seed label n]
-  (with-native [deck (fd/deck test-seed)]
-    (fd/duplex! deck (utf8 label) (:test trailers) n)))
+;; All of a handshake's randomness comes from these two functions. The vector
+;; tests replace them; there is no option for it here, since a handshake with
+;; repeated randomness is broken.
 
 (defn- ephemeral-key
   "A new X-Wing secret key, which is a 32-byte seed."
-  [test-seed]
-  (if test-seed
-    (na/secret-import! (test-randomness test-seed "initiator e" 32))
-    (na/secret-random 32)))
+  []
+  (na/secret-random 32))
 
-(defn- encapsulate [test-seed label pk]
-  (if test-seed
-    (#'na/xwing-encapsulate-deterministic pk (test-randomness test-seed label 64))
-    (na/xwing-encapsulate pk)))
+(defn- encapsulate [pk]
+  (na/xwing-encapsulate pk))
 
 (defn keypair
   "A new static key pair. :sk is a nacljc secret: release it with
@@ -159,21 +153,19 @@
 (defn init
   "Start a handshake as :initiator or :responder. pk and sk are your own static
    keys, peer-pk the peer's static public key. sk is a nacljc secret or a
-   32-byte array; it stays yours to destroy, after the handshake.
-   :test-seed, 32 bytes, replaces all randomness: test vectors only."
-  [role {:keys [pk sk peer-pk test-seed]}]
+   32-byte array; it stays yours to destroy, after the handshake."
+  [role {:keys [pk sk peer-pk]}]
   (when-not (#{:initiator :responder} role) (fail ::bad-input "role must be :initiator or :responder"))
   (check-size pk pk-bytes "pk")
   (check-size peer-pk pk-bytes "peer-pk")
   (when-not (and (na/secret? sk) (= 32 (na/secret-length sk))) (check-size sk 32 "sk"))
-  (when test-seed (check-size test-seed 32 "test-seed"))
   (let [sym (init-symmetric)
         [initiator-pk responder-pk] (if (= role :initiator) [pk peer-pk] [peer-pk pk])]
     ;; Pre-messages: -> s, <- s. The initiator's key first, as in Noise.
     (mix-hash! sym initiator-pk :premsg)
     (mix-hash! sym responder-pk :premsg)
     (atom {:role role :step :start :sym sym
-           :sk sk :peer-pk (aclone ^bytes peer-pk) :test-seed test-seed})))
+           :sk sk :peer-pk (aclone ^bytes peer-pk)})))
 
 (defn wipe!
   "Destroy the handshake's keys. Every later call on it fails."
@@ -210,15 +202,15 @@
    initiator's first transport message has decrypted."
   [hs payload]
   (step! hs :initiator :start :message1
-         (fn [{:keys [sym peer-pk test-seed]}]
+         (fn [{:keys [sym peer-pk]}]
            (check-payload payload)
            ;; e: a fresh key pair, sent in the clear and mixed into h
-           (let [e-sk (ephemeral-key test-seed)
+           (let [e-sk (ephemeral-key)
                  _    (swap! hs assoc :e-sk e-sk)
                  e-pk (na/xwing-public-key e-sk)
                  _    (mix-hash! sym e-pk :msg)
                  ;; skem: to the responder's static key. No k yet: in the clear
-                 {:keys [ciphertext shared-secret]} (encapsulate test-seed "initiator skem" peer-pk)]
+                 {:keys [ciphertext shared-secret]} (encapsulate peer-pk)]
              (na/with-secret [ss shared-secret]
                (let [skem (encrypt-and-hash! sym ciphertext)]
                  (mix-key! sym ss)
@@ -243,16 +235,16 @@
   "<- ekem, skem, payload. Returns the message."
   [hs payload]
   (step! hs :responder :message1 :done
-         (fn [{:keys [sym peer-pk peer-e-pk test-seed]}]
+         (fn [{:keys [sym peer-pk peer-e-pk]}]
            (check-payload payload)
            (let [;; ekem: to the initiator's ephemeral key, in the clear
-                 ekem (encapsulate test-seed "responder ekem" peer-e-pk)
+                 ekem (encapsulate peer-e-pk)
                  _    (na/with-secret [ss (:shared-secret ekem)]
                         (mix-hash! sym (:ciphertext ekem) :msg)
                         (mix-key! sym ss))
                  ;; skem: to the initiator's static key, encrypted, which hides
                  ;; whose key it is for
-                 skem (encapsulate test-seed "responder skem" peer-pk)
+                 skem (encapsulate peer-pk)
                  enc-skem (na/with-secret [ss (:shared-secret skem)]
                             (let [c (encrypt-and-hash! sym (:ciphertext skem))]
                               (mix-key! sym ss)

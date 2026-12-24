@@ -135,6 +135,9 @@ Only to produce vectors. With a 32-byte `test_seed`, every random choice comes f
 | `responder ekem` | 64 bytes | likewise |
 | `responder skem` | 64 bytes | likewise |
 
+Using a seed twice breaks the KEM, so normal builds can't do it: the C code needs
+`-DHFN_TEST_VECTORS`, and in the Clojure port only the vector tests contain it.
+
 Static keys in the vectors come from `crypto_kem_xwing_seed_keypair(seed)`.
 
 ## Open questions and known weaknesses

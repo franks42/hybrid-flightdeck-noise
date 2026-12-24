@@ -28,8 +28,9 @@ build/hfn.o: src/hfn.c src/hfn.h | build
 build/demo: demo/demo.c build/hfn.o $(FD_LIB)
 	$(CC) $(CFLAGS) $(WARNINGS) $(INCLUDES) demo/demo.c build/hfn.o $(FD_LIB) $(SODIUM_LIBS) -o $@
 
-build/vectors: tests/vectors.c build/hfn.o $(FD_LIB)
-	$(CC) $(CFLAGS) $(WARNINGS) $(INCLUDES) tests/vectors.c build/hfn.o $(FD_LIB) $(SODIUM_LIBS) -o $@
+# Only these two builds can replace the randomness by a seed (HFN_TEST_VECTORS in hfn.h).
+build/vectors: tests/vectors.c src/hfn.c src/hfn.h $(FD_LIB) | build
+	$(CC) $(CFLAGS) $(WARNINGS) $(INCLUDES) -DHFN_TEST_VECTORS tests/vectors.c src/hfn.c $(FD_LIB) $(SODIUM_LIBS) -o $@
 
 # A shared library, for FFI from Babashka or the JVM. Use .dylib on macOS.
 SHARED_EXT ?= $(if $(filter Darwin,$(shell uname -s)),dylib,so)
@@ -38,6 +39,14 @@ build/libhfn.$(SHARED_EXT): src/hfn.c src/hfn.h | build
 		$(SODIUM_LIBS) -o $@
 
 shared: build/libhfn.$(SHARED_EXT)
+
+build/libhfn_vectors.$(SHARED_EXT): src/hfn.c src/hfn.h | build
+	$(CC) $(CFLAGS) $(WARNINGS) $(INCLUDES) -DHFN_TEST_VECTORS -fPIC -shared src/hfn.c \
+		$(FLIGHTDECK)/src/flightdeck.c $(SODIUM_LIBS) -o $@
+
+# The vectors again, through FFI from Python.
+test-ffi: build/libhfn_vectors.$(SHARED_EXT)
+	python3 tests/ffi_check.py $<
 
 # c-flightdeck alone as a shared library, for a port that binds FlightDeck directly
 # (the plan in HANDOFF.md) and gets X-Wing from nacljc.
@@ -125,4 +134,4 @@ vectors: build/vectors
 clean:
 	rm -rf build
 
-.PHONY: all shared flightdeck-shared test test-clj test-clj-deps test-asan test-asan-sodium vectors clean
+.PHONY: all shared flightdeck-shared test test-ffi test-clj test-clj-deps test-asan test-asan-sodium vectors clean

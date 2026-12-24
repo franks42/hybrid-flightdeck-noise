@@ -49,6 +49,11 @@ byte on Babashka, and preferably on JVM Clojure too.
   and C agree. Not covered: rules that involve two structures, or two threads.
 - To try next, besides the work items in the review below: a library that isn't about crypto
   (strings, memory that C allocates, callbacks), and wiping the stack.
+- Work item 1 of the review done: no production code accepts a test seed. C has the hook only
+  with `-DHFN_TEST_VECTORS` (`build/vectors`, and `libhfn_vectors` for `make test-ffi`); the
+  normal `libhfn`, which the interop tests use, doesn't contain it. In Clojure the vector
+  tests replace the port's two private sources of randomness. The vectors are unchanged.
+- Work item 5: `.github/workflows/ci.yml` is written, but hasn't run yet.
 
 ## Open questions
 
@@ -65,6 +70,7 @@ None right now.
 - 2026-12-23: The port uses the generated binding, and the hand-written one is gone — native C replaced it as the reference.
 - 2026-12-23: Hold off on Safe C and `__counted_by` annotations (Frank) — AddressSanitizer checks the libraries' real memory accesses without changing them. `flightdeck.c` gives 377 errors under clang's `-fbounds-safety` unannotated, so checking it that way means keeping a fork; annotating a copy of the header is cheap, but only replaces the length rules. Safe C itself wasn't tried; it is still alpha.
 - 2026-12-23: `hfn.bindgen` is to become its own library, but not yet (Frank) — it deserves one once we have kicked the tires some more. Until then it stays here. nacljc keeps its hand-written wrappers, which do more.
+- 2026-12-23: The review's work items are done in the order 1, 5, 4, 3, 2 (Frank) — the seed is the only security problem, CI then checks what follows, and thread safety changes every call, so it comes before a third library.
 
 ## Review and suggested work items (Claude, December 23, 2026)
 

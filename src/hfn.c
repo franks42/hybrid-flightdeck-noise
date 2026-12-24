@@ -18,7 +18,7 @@ enum {
     TR_MIXKEY   = 9,  /* a shared secret, absorbed under the chaining key */
     TR_HASH     = 11, /* reading h out of the transcript */
     TR_SPLIT    = 13, /* deriving the transport keys */
-    TR_TEST     = 15  /* deriving test randomness from test_seed */
+    TR_TEST     = 15  /* deriving test randomness from test_seed (HFN_TEST_VECTORS only) */
 };
 
 /* ---------- SymmetricState ---------- */
@@ -108,8 +108,9 @@ static int sym_decrypt_and_hash(hfn_symmetric *sym, uint8_t *pt, const uint8_t *
     return 0;
 }
 
-/* ---------- randomness (test vectors only) and KEM wrappers ---------- */
+/* ---------- randomness and KEM wrappers ---------- */
 
+#ifdef HFN_TEST_VECTORS
 static void test_randomness(const hfn_handshake *hs, const char *label, uint8_t *out,
                             size_t out_len)
 {
@@ -120,10 +121,30 @@ static void test_randomness(const hfn_handshake *hs, const char *label, uint8_t 
     flightdeck_duplex(&deck, out, out_len, (const uint8_t *) label, label_len, TR_TEST);
     sodium_memzero(&deck, sizeof deck);
 }
+#endif
 
+/* The initiator's ephemeral key pair. */
+static int ephemeral_keypair(hfn_handshake *hs)
+{
+#ifdef HFN_TEST_VECTORS
+    if (hs->test_seed != NULL) {
+        uint8_t seed[crypto_kem_xwing_SEEDBYTES];
+        int     ret;
+
+        test_randomness(hs, "initiator e", seed, sizeof seed);
+        ret = crypto_kem_xwing_seed_keypair(hs->e_pk, hs->e_sk, seed);
+        sodium_memzero(seed, sizeof seed);
+        return ret;
+    }
+#endif
+    return crypto_kem_xwing_keypair(hs->e_pk, hs->e_sk);
+}
+
+/* `label` names the encapsulation for the test vectors. */
 static int kem_encaps(const hfn_handshake *hs, const char *label, uint8_t ct[HFN_CT_BYTES],
                       uint8_t ss[HFN_SS_BYTES], const uint8_t pk[HFN_PK_BYTES])
 {
+#ifdef HFN_TEST_VECTORS
     if (hs->test_seed != NULL) {
         uint8_t seed[64];
         int     ret;
@@ -133,6 +154,10 @@ static int kem_encaps(const hfn_handshake *hs, const char *label, uint8_t ct[HFN
         sodium_memzero(seed, sizeof seed);
         return ret;
     }
+#else
+    (void) hs;
+    (void) label;
+#endif
     return crypto_kem_xwing_enc(ct, ss, pk);
 }
 
@@ -179,13 +204,7 @@ int hfn_write_message1(hfn_handshake *hs, uint8_t *out, size_t out_max, size_t *
         return fail(hs);
     }
     /* e: a fresh ephemeral key pair, sent in the clear and mixed into h. */
-    if (hs->test_seed != NULL) {
-        uint8_t seed[crypto_kem_xwing_SEEDBYTES];
-
-        test_randomness(hs, "initiator e", seed, sizeof seed);
-        crypto_kem_xwing_seed_keypair(hs->e_pk, hs->e_sk, seed);
-        sodium_memzero(seed, sizeof seed);
-    } else if (crypto_kem_xwing_keypair(hs->e_pk, hs->e_sk) != 0) {
+    if (ephemeral_keypair(hs) != 0) {
         return fail(hs);
     }
     memcpy(p, hs->e_pk, HFN_PK_BYTES);
@@ -393,7 +412,9 @@ size_t hfn_session_size(void)
     return sizeof(hfn_session);
 }
 
+#ifdef HFN_TEST_VECTORS
 void hfn_set_test_seed(hfn_handshake *hs, const uint8_t *seed)
 {
     hs->test_seed = seed;
 }
+#endif
