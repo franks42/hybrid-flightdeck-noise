@@ -40,8 +40,15 @@ byte on Babashka, and preferably on JVM Clojure too.
   for this machine. `make test-asan-sodium` does it for libsodium, built from `../libsodium`
   at `1.0.22-RELEASE`. Both are clean: no access outside a buffer in any call the tests make.
   Six deliberate one-byte overruns, across both libraries, were all reported. Not covered:
-  other inputs, the Clojure side's own calls (they use the normal libraries), and the x86
-  backends (run on Apple silicon only).
+  other inputs, the Clojure side's own calls (they use the normal libraries). These runs were
+  on Apple silicon; for FlightDeck's x86 backends, see the review below.
+- Order of calls, tried on libsodium's incremental SHA-256 and `secretstream`: a structure can
+  declare phases, every operation says when it is allowed and what follows, and the engine
+  refuses rules with missing or unreachable phases. Streams work in both directions with native C.
+  C itself accepts these calls out of order. Where it doesn't, `flightdeck_squeeze`, the rule
+  and C agree. Not covered: rules that involve two structures, or two threads.
+- To try next, besides the work items in the review below: a library that isn't about crypto
+  (strings, memory that C allocates, callbacks), and wiping the stack.
 
 ## Open questions
 

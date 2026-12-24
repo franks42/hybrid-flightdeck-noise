@@ -55,6 +55,12 @@ int main(void)
             flightdeck copy    = d; /* copying the structure clones it */
             duplex_and_print(op[0] == 'c' ? &copy : &d, in, trailer, n);
             free(in.p);
+        } else if (strcmp(op, "squeeze") == 0) {
+            size_t   n   = int_arg();
+            uint8_t *out = buffer(n);
+            flightdeck_squeeze(&d, out, n);
+            print_hex(out, n);
+            free(out);
         } else if (strcmp(op, "key") == 0) {
             /* 64 bytes as two keys; each is shown by what a deck under it squeezes */
             bytes   in = hex_arg();

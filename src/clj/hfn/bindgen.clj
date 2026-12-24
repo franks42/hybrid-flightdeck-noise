@@ -13,7 +13,8 @@
    1. checks every argument, before any memory is allocated or C is called;
    2. copies byte arrays into scratch memory, and lends secrets in place, so
       that buffers never overlap;
-   3. calls C, and reads outputs back only if the return code allows it;
+   3. calls C, and reads outputs back only if the return code allows it. Only
+      then does a structure with phases, such as a stream, move to its next one;
    4. wipes the scratch memory, and frees new structures if anything threw.
 
    Like C, it doesn't protect a structure from being used by two threads."
@@ -37,9 +38,10 @@
 ;; Native memory
 ;; ---------------------------------------------------------------------------
 
-;; alive is an atom, shared with every view. Using ptr after it is freed
+;; state is an atom, shared with every view: the structure's phase (:ready if
+;; its kind declares no :phases), or false once it is freed. Using ptr after that
 ;; crashes the process: go through live-ptr.
-(deftype Native [ptr n kind alive]
+(deftype Native [ptr n kind state]
   Object
   (toString [_] (str "#hfn/native{:kind " kind " :bytes " n "}")))
 
@@ -53,21 +55,24 @@
 (defn- live-ptr [b x kind]
   (when-not (and (instance? Native x) (= kind (.-kind ^Native x)))
     (fail b :bad-input (str "expected a native " (name kind))))
-  (when-not @(.-alive ^Native x)
+  (when-not @(.-state ^Native x)
     (fail b :destroyed (str "this " (name kind) " was destroyed")))
   (.-ptr ^Native x))
+
+(defn- enter-phase! [^Native x phase]
+  (swap! (.-state x) #(and % phase)))
 
 (defn- guarded [b kind]
   (let [n (get-in b [:sizes kind])
         p (-malloc n)]
     (when (ffi/null? p) (fail b :out-of-memory "sodium_malloc failed"))
-    (->Native (ffi/reinterpret p n) n kind (atom true))))
+    (->Native (ffi/reinterpret p n) n kind (atom :ready))))
 
 (defn- destroy! [b x]
   (when (some? x)
     (when-not (and (instance? Native x) (contains? (:memory b) (.-kind ^Native x)))
       (fail b :bad-input "expected native memory that can be destroyed"))
-    (when (compare-and-set! (.-alive ^Native x) true false)
+    (when (first (reset-vals! (.-state ^Native x) false))
       (-free (.-ptr ^Native x))))
   nil)
 
@@ -91,10 +96,10 @@
 
 (def ^:private rule-keys
   "Each kind of rule, and the options it may have."
-  {:use #{:arg}, :new #{:bytes}
+  {:use #{:arg :when :then}, :new #{:bytes :starts}
    :in #{:max :min :bytes :only-bytes :drop-last :take-last :too-short}
    :length-of #{}, :size-of #{}, :out #{:plus :minus}, :length-out #{}, :null-if-zero #{}, :null #{}
-   :int #{:range :error}, :value #{}, :enum #{}})
+   :int #{:range :error}, :value #{}, :enum #{}, :choice #{:of}, :out-choice #{}})
 
 (defn- rule-kind [rule]
   (first (filter rule-keys (keys rule))))
@@ -130,6 +135,11 @@
         bytes?   (and ptr (contains? byte-types base))
         memory   (when (#{:use :new} kind) (get-in rules [:memory v]))
         non-null? (some #{param} (get-in api [:functions c :non-null]))
+        phases   (:phases memory)
+        ;; the phases that a :use can lead to
+        nexts    (let [then (:then rule)] (if (map? then) (vals (:cases then)) (remove nil? [then])))
+        options? (fn [m] (and (map? m) (seq m) (every? keyword? (keys m)) (every? size? (vals m))
+                              (apply distinct? (map const (vals m)))))
         told?    (fn [k] (some (fn [[_ r]] (= param (k r))) params))
         problem  (fn [ok? msg] (when-not ok? (str param ": " msg)))
         ;; by the headers' convention, x_len or xlen is the length of x and nothing else
@@ -155,13 +165,31 @@
         (problem (or (nil? (:bytes rule)) (size? (:bytes rule))) "bad :bytes")
         (case kind
           :use  [(problem (and ptr memory (= base (:struct memory))) (str (pr-str v) " doesn't match C type " ctype))
-                 (problem (some #{(:arg rule)} args) "unknown argument")]
+                 (problem (some #{(:arg rule)} args) "unknown argument")
+                 (problem (if phases
+                            (and (set? (:when rule)) (seq (:when rule)) (every? phases (concat (:when rule) nexts)))
+                            (not (or (:when rule) (:then rule))))
+                          (if phases
+                            (str v " has phases: say :when it can be used, and only name " phases)
+                            (str v " has no phases")))
+                 (problem (or (not (map? (:then rule)))
+                              (let [{:keys [by cases]} (:then rule)
+                                    r (get params by)]
+                                (and (seq cases) (every? (or (:of r) (:out-choice r) {}) (keys cases)))))
+                          ":then needs :by, a parameter with choices, and :cases of those")]
           :new  [(problem (and ptr (not const?) memory (if (:struct memory) (= base (:struct memory)) bytes?))
                           (str (pr-str v) " doesn't match C type " ctype))
                  (problem (or (:struct memory) (told? :size-of) size)
                           "nothing says how much C writes (:size-of, :bytes or the header)")
                  (problem (or (nil? size) (= size (const (:bytes memory))))
-                          (str "C writes " size " bytes, but " v " has " (const (:bytes memory))))]
+                          (str "C writes " size " bytes, but " v " has " (const (:bytes memory))))
+                 (problem (if phases (phases (:starts rule)) (nil? (:starts rule)))
+                          (if phases (str v " has phases: say which one it :starts in") (str v " has no phases")))]
+          :choice [(problem (contains? (conj length-types :unsigned-int :unsigned-char) ctype) "not an unsigned integer in C")
+                   (problem (some #{v} args) "unknown argument")
+                   (problem (options? (:of rule)) ":of needs a map of keywords to different constants")]
+          :out-choice [(problem (and ptr (not const?) (= :unsigned-char base)) "not a pointer to an unsigned char")
+                       (problem (options? v) "needs a map of keywords to different constants")]
           :in   [(problem (and bytes? const?) "an input must be a const pointer to bytes")
                  (problem (some #{v} args) "unknown argument")
                  (problem (not (and (:drop-last rule) (:take-last rule))) ":drop-last and :take-last exclude each other")
@@ -215,14 +243,15 @@
      (:copy op)  (when-not (get-in rules [:memory (:copy op) :struct]) ["unknown structure to copy"])
      (:views op) (when-not (get-in rules [:memory (:views op) :views]) ["memory without views"])
      (:free op)  nil
+     (:phase op) (when-not (get-in rules [:memory (:phase op) :phases]) ["memory without phases"])
      :else
      (let [f         (get-in api [:functions c])
            declared  (map first (:params f))
-           used-args (set (mapcat (juxt :arg :in :int) (vals params)))
+           used-args (set (mapcat (juxt :arg :in :int :choice) (vals params)))
            kind-of   #(rule-kind (get params %))
            new       (for [[p r] params :when (:new r)] p)
            result-ok? (fn result-ok? [r]
-                        (cond (symbol? r) (#{:new :out} (kind-of r))
+                        (cond (symbol? r) (#{:new :out :out-choice} (kind-of r))
                               (vector? r) (and (= :concat (first r)) (every? #(= :out (kind-of %)) (rest r)))
                               (map? r)    (every? result-ok? (vals r))
                               :else       (or (nil? r) (true? r))))]
@@ -244,21 +273,43 @@
 
 (defn- constant-problems [{:keys [functions]} {:keys [constants]}]
   (for [[k v] constants
-        :when (not (or (nat-int? v) (= {:returns :size_t :params []} (get functions (:c v)))))]
-    (str "constant " k ": needs a number, or a C function of the header without parameters that returns size_t")))
+        :when (not (or (nat-int? v)
+                       (let [f (get functions (:c v))]
+                         (and (= [] (:params f)) (#{:size_t :unsigned-char} (:returns f))))))]
+    (str "constant " k ": needs a number, or a C function of the header without parameters that returns one")))
+
+(defn- phase-problems
+  "Phases that no sequence of operations can reach."
+  [{:keys [memory operations]}]
+  (for [[kind {:keys [phases]}] memory
+        :when phases
+        :let  [rules   (mapcat (comp vals :params) (vals operations))
+               uses    (filter #(= kind (:use %)) rules)
+               step    (fn [reached]
+                         (into reached
+                               (mapcat (fn [{:keys [then] :as use}]
+                                         (when (some reached (:when use))
+                                           (if (map? then) (vals (:cases then)) (when then [then])))))
+                               uses))
+               starts  (set (keep #(when (= kind (:new %)) (:starts %)) rules))
+               reached (loop [r starts] (let [r' (step r)] (if (= r r') r (recur r'))))]
+        phase (remove reached phases)]
+    (str "memory " kind ": nothing leads to phase " phase)))
 
 (defn problems
   "Everything in the rules that is incomplete or contradicts the API; nil if
    nothing. Constants that C functions give must have been resolved."
   [api rules]
   (seq (or (seq (constant-problems api rules))
-           (mapcat #(operation-problems {:api api :rules rules} %) (:operations rules)))))
+           (seq (mapcat #(operation-problems {:api api :rules rules} %) (:operations rules)))
+           (phase-problems rules))))
 
 ;; ---------------------------------------------------------------------------
 ;; Loading
 ;; ---------------------------------------------------------------------------
 
-(def ^:private ffi-types {:size_t :size_t, :unsigned-long-long :ulong, :unsigned-int :uint, :int :int, :void :void})
+(def ^:private ffi-types {:size_t :size_t, :unsigned-long-long :ulong, :unsigned-int :uint,
+                          :unsigned-char :uint8, :int :int, :void :void})
 
 (defn- c-function [lib api c]
   (let [{:keys [params returns]} (get-in api [:functions c])]
@@ -281,7 +332,7 @@
                   (when (seq ps)
                     (throw (ex-info (str "hfn: the rules don't fit the API:\n  " (str/join "\n  " ps))
                                     {:type ::bad-rules :problems (vec ps)}))))
-        size-of (fn [f] ((ffi/cfn lib (str f) [] :size_t)))
+        size-of (fn [f] ((ffi/cfn lib (str f) [] (ffi-types (get-in api [:functions f :returns] :size_t)))))
         _       (check (constant-problems api rules))
         rules   (update rules :constants update-vals #(if (map? %) (size-of (:c %)) %))]
     (check (problems api rules))
@@ -333,7 +384,16 @@
   "A function that checks the argument a rule uses, or nil."
   [b const rule stated]
   (case (rule-kind rule)
-    :use (let [{:keys [use arg]} rule] #(live-ptr b (% arg) use))
+    :use (let [{:keys [use arg]} rule
+               allowed (:when rule)]
+           #(let [x (% arg)]
+              (live-ptr b x use)
+              (when (and allowed (not (allowed @(.-state ^Native x))))
+                (fail b :out-of-order (str "this " (name use) " is " (name @(.-state ^Native x)) ", not "
+                                           (str/join " or " (map name allowed)))))))
+    :choice (let [{:keys [choice of]} rule]
+              #(when-not (contains? of (% choice))
+                 (fail b :bad-input (str choice " must be one of " (str/join ", " (keys of))))))
     :int (let [{:keys [int range error]} rule
                [lo hi] (map const range)]
            #(let [x (% int)]
@@ -377,7 +437,7 @@
         non-null (set (:non-null f))
         call     (get-in b [:c-functions c])
         by-kind  (fn [k] (filterv #(= k (rule-kind (params %))) names))
-        arg-of   (fn [p] (let [r (params p)] (or (:arg r) (:in r) (:int r))))
+        arg-of   (fn [p] (let [r (params p)] (or (:arg r) (:in r) (:int r) (:choice r))))
         ;; arguments are checked in the order in which they are given
         checks   (vec (for [a args, p names
                             :when (= a (arg-of p))
@@ -387,6 +447,7 @@
         in-args  (distinct (map arg-of (by-kind :in)))
         outs     (by-kind :out)
         news     (by-kind :new)
+        choices  (by-kind :out-choice)
         lengths  (into {} (map (fn [p] [(:length-out (params p)) p])) (by-kind :length-out))
         length   (fn [env p] (second (part const (params p) (input-length (env (arg-of p))))))
         number   (fn [env p]
@@ -396,6 +457,7 @@
                        :size-of   (get-in b [:sizes (:new (params (:size-of r)))])
                        :int       (env (:int r))
                        :value     (const (:value r))
+                       :choice    (const (get-in r [:of (env (:choice r))]))
                        :enum      (get-in b [:api :enums (ctypes p) (:enum r)]))))
         capacity (fn [env p]
                    (let [{:keys [out plus minus]} (params p)]
@@ -413,7 +475,7 @@
            (fn [alloc]
              (let [out-size (into {} (map (juxt identity #(capacity env %))) outs)
                    out-ptr  (merge (update-vals out-size alloc)
-                                   (into {} (map (fn [p] [p (alloc 8)])) (vals lengths)))
+                                   (into {} (map (fn [p] [p (alloc 8)])) (concat (vals lengths) choices)))
                    result   (lend-all
                              b alloc (map (juxt identity env) in-args)
                              (fn [in-ptr]
@@ -422,7 +484,7 @@
                                         (case (rule-kind r)
                                           :use (live-ptr b (env (:arg r)) (:use r))
                                           :new (.-ptr ^Native (@memory p))
-                                          (:out :length-out) (out-ptr p)
+                                          (:out :length-out :out-choice) (out-ptr p)
                                           (:null :null-if-zero) ffi/null
                                           :in  (let [[off n] (part const r (input-length (env (:in r))))]
                                                  (cond (pos? n)     (ffi/slice (in-ptr (:in r)) off n)
@@ -436,12 +498,28 @@
                                 (when-not (<= 0 n (out-size p))
                                   (fail b :bad-length (str c " says it wrote more than there is room for")))
                                 (read-out (out-ptr p) n)))
+                   ;; an unknown value stays a number
+                   chosen   (fn [p]
+                              (let [x (bit-and 0xff (first (read-out (out-ptr p) 1)))]
+                                (or (some (fn [[k v]] (when (= x (const v)) k)) (:out-choice (params p))) x)))
+                   advance! (fn []
+                              (doseq [p names :let [{:keys [use arg then starts]} (params p)]]
+                                (cond starts      (enter-phase! (@memory p) starts)
+                                      (map? then) (let [{:keys [by cases]} then
+                                                        r (params by)]
+                                                    (when-let [phase (cases (if (:choice r) (env (:choice r)) (chosen by)))]
+                                                      (enter-phase! (env arg) phase)))
+                                      (and use then) (enter-phase! (env arg) then))))
                    value    (fn value [r]
-                              (cond (symbol? r) (or (@memory r) (read r))
+                              (cond (symbol? r) (case (rule-kind (params r))
+                                                  :new        (@memory r)
+                                                  :out-choice (chosen r)
+                                                  (read r))
                                     (vector? r) (concat-bytes (map read (rest r)))
                                     (map? r)    (update-vals r value)
                                     :else       r))]
-               (cond (or (nil? rc) (= (:ok rc) result)) (value returns)
+               ;; a structure moves to its next phase only if C did its work
+               (cond (or (nil? rc) (= (:ok rc) result)) (do (advance!) (value returns))
                      (contains? rc :otherwise)          (:otherwise rc)
                      :else (fail b (:error rc) (str c " refused its input"))))))
           (catch Throwable t
@@ -451,7 +529,7 @@
 (defn operation
   "The Clojure function for operation op-name of binding b."
   [b op-name]
-  (let [{:keys [args copy views free] :as op}
+  (let [{:keys [args copy views free phase] :as op}
         (or (get-in b [:operations op-name])
             (throw (ex-info (str "hfn: no operation " op-name) {:type ::not-found})))
         x   (first args)
@@ -460,13 +538,17 @@
                       (let [p (live-ptr b (env x) copy)
                             m (guarded b copy)]
                         (ffi/copy p (.-ptr ^Native m) (.-n ^Native m))
+                        (enter-phase! m @(.-state ^Native (env x)))
                         m))
               views (fn [env]
                       (let [k (env x)
                             p (live-ptr b k views)]
                         (vec (for [[kind parts] (get-in b [:memory views :views]), [off n] parts]
-                               (->Native (ffi/slice p off n) n kind (.-alive ^Native k))))))
+                               (->Native (ffi/slice p off n) n kind (.-state ^Native k))))))
               free  (fn [env] (destroy! b (env x)))
+              phase (fn [env]
+                      (live-ptr b (env x) phase)
+                      @(.-state ^Native (env x)))
               :else (call-operation b op))]
     (fn [& xs]
       (when-not (= (count args) (count xs))

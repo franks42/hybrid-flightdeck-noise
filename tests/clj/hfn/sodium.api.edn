@@ -9,6 +9,9 @@
   crypto_aead_chacha20poly1305_ietf_npubbytes {:returns :size_t, :params []}
   crypto_hash_sha256 {:returns :int, :params [[out [:pointer :unsigned-char]] [in [:pointer :unsigned-char :const]] [inlen :unsigned-long-long]], :non-null [out]}
   crypto_hash_sha256_bytes {:returns :size_t, :params []}
+  crypto_hash_sha256_final {:returns :int, :params [[state [:pointer :crypto_hash_sha256_state]] [out [:pointer :unsigned-char]]], :non-null [state out]}
+  crypto_hash_sha256_init {:returns :int, :params [[state [:pointer :crypto_hash_sha256_state]]], :non-null [state]}
+  crypto_hash_sha256_update {:returns :int, :params [[state [:pointer :crypto_hash_sha256_state]] [in [:pointer :unsigned-char :const]] [inlen :unsigned-long-long]], :non-null [state]}
   crypto_kdf_hkdf_sha256_bytes_max {:returns :size_t, :params []}
   crypto_kdf_hkdf_sha256_expand {:returns :int, :params [[out [:pointer :unsigned-char]] [out_len :size_t] [ctx [:pointer :char :const]] [ctx_len :size_t] [prk [:pointer :unsigned-char :const 32]]], :non-null [out]}
   crypto_kem_xwing_dec {:returns :int, :params [[ss [:pointer :unsigned-char 32]] [ct [:pointer :unsigned-char :const 1120]] [sk [:pointer :unsigned-char :const 32]]], :non-null [ss ct sk]}
@@ -18,6 +21,15 @@
   crypto_scalarmult_curve25519 {:returns :int, :params [[q [:pointer :unsigned-char]] [n [:pointer :unsigned-char :const]] [p [:pointer :unsigned-char :const]]], :non-null [q n p]}
   crypto_scalarmult_curve25519_bytes {:returns :size_t, :params []}
   crypto_scalarmult_curve25519_scalarbytes {:returns :size_t, :params []}
+  crypto_secretstream_xchacha20poly1305_abytes {:returns :size_t, :params []}
+  crypto_secretstream_xchacha20poly1305_init_pull {:returns :int, :params [[state [:pointer :crypto_secretstream_xchacha20poly1305_state]] [header [:pointer :unsigned-char :const 24]] [k [:pointer :unsigned-char :const 32]]], :non-null [state header k]}
+  crypto_secretstream_xchacha20poly1305_init_push {:returns :int, :params [[state [:pointer :crypto_secretstream_xchacha20poly1305_state]] [header [:pointer :unsigned-char 24]] [k [:pointer :unsigned-char :const 32]]], :non-null [state header k]}
+  crypto_secretstream_xchacha20poly1305_pull {:returns :int, :params [[state [:pointer :crypto_secretstream_xchacha20poly1305_state]] [m [:pointer :unsigned-char]] [mlen_p [:pointer :unsigned-long-long]] [tag_p [:pointer :unsigned-char]] [c [:pointer :unsigned-char :const]] [clen :unsigned-long-long] [ad [:pointer :unsigned-char :const]] [adlen :unsigned-long-long]], :non-null [state]}
+  crypto_secretstream_xchacha20poly1305_push {:returns :int, :params [[state [:pointer :crypto_secretstream_xchacha20poly1305_state]] [c [:pointer :unsigned-char]] [clen_p [:pointer :unsigned-long-long]] [m [:pointer :unsigned-char :const]] [mlen :unsigned-long-long] [ad [:pointer :unsigned-char :const]] [adlen :unsigned-long-long] [tag :unsigned-char]], :non-null [state]}
+  crypto_secretstream_xchacha20poly1305_tag_final {:returns :unsigned-char, :params []}
+  crypto_secretstream_xchacha20poly1305_tag_message {:returns :unsigned-char, :params []}
+  crypto_secretstream_xchacha20poly1305_tag_push {:returns :unsigned-char, :params []}
+  crypto_secretstream_xchacha20poly1305_tag_rekey {:returns :unsigned-char, :params []}
   crypto_sign_ed25519_bytes {:returns :size_t, :params []}
   crypto_sign_ed25519_publickeybytes {:returns :size_t, :params []}
   crypto_sign_verify_detached {:returns :int, :params [[sig [:pointer :unsigned-char :const]] [m [:pointer :unsigned-char :const]] [mlen :unsigned-long-long] [pk [:pointer :unsigned-char :const]]], :non-null [sig pk]}}}

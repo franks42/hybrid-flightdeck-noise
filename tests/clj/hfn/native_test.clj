@@ -6,6 +6,7 @@
             [clojure.java.shell :as sh]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
+            [hfn.bindgen :as bindgen]
             [hfn.flightdeck :as fd]
             [hfn.test-util :refer [drivers error-type hex]]
             [nacljc.core :as na]))
@@ -96,3 +97,42 @@
                      (map (fn [t] (error-type #(fd/absorb! d nil t))) [0 1 31 32])))))
     (is (= [:no-throw ::fd/bad-length]
            (map (fn [n] (error-type #(fd/destroy! (fd/deck (byte-array n))))) [160 161])))))
+
+;; ---- the order of calls ----
+
+(def ^:private squeeze-rules
+  "The one order that C checks itself: \"nothing can be squeezed before the first
+   duplex call\". The port doesn't squeeze, so this is only a trial."
+  '{:error-ns squeeze
+    :memory {:deck {:struct :flightdeck :size-fn hfn_sizeof_flightdeck :phases #{:keyed :ready}}}
+    :operations
+    {deck     {:c flightdeck_init, :args [k]
+               :params {deck {:new :deck :starts :keyed} variant {:enum FLIGHTDECK_TURBOSHAKE128}
+                        key {:in k :max 160} key_len {:length-of key}}
+               :returns deck}
+     absorb!  {:c flightdeck_duplex, :args [d in trailer]
+               :params {deck {:use :deck :arg d :when #{:keyed :ready} :then :ready}
+                        out {:null-if-zero out_len} out_len {:value 0}
+                        in {:in in} in_len {:length-of in} trailer {:int trailer :range [1 31]}}
+               :returns nil}
+     squeeze! {:c flightdeck_squeeze, :args [d n]
+               :params {deck {:use :deck :arg d :when #{:ready}} out {:out out_len} out_len {:int n :range [1 5000]}}
+               :returns out}
+     clone    {:copy :deck :args [d]}
+     destroy! {:free true :args [x]}}})
+
+(deftest order-is-where-c-aborts
+  (let [b (bindgen/binding-from @#'fd/lib (edn/read-string (slurp (io/resource "hfn/flightdeck.api.edn"))) squeeze-rules)
+        [deck absorb! squeeze! clone destroy!] (map #(bindgen/operation b %) '[deck absorb! squeeze! clone destroy!])
+        d  (deck nil)
+        c1 (clone d)
+        in (na/random-bytes 100)]
+    (is (= [false :squeeze/out-of-order :squeeze/out-of-order]
+           [(c-accepts? "squeeze" 32) (error-type #(squeeze! d 32)) (error-type #(squeeze! c1 32))])
+        "too early: C aborts, the binding throws")
+    (absorb! d in 3)
+    (let [c2 (clone d)
+          [_ _ s1 s2] (str/split-lines (:out (driver [["deck" "-"] ["absorb" (hex in) 3] ["squeeze" 500] ["squeeze" 7]])))]
+      (is (= [s1 s2] [(hex (squeeze! d 500)) (hex (squeeze! d 7))]))
+      (is (= s1 (hex (squeeze! c2 500))) "a copy has the phase of the original")
+      (run! destroy! [d c1 c2]))))

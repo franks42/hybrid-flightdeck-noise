@@ -25,6 +25,14 @@
 (def ^:private xwing-keypair (bindgen/operation b 'xwing-keypair))
 (def ^:private xwing-encapsulate (bindgen/operation b 'xwing-encapsulate))
 (def ^:private xwing-decapsulate (bindgen/operation b 'xwing-decapsulate))
+(def ^:private hasher (bindgen/operation b 'hasher))
+(def ^:private hasher-add! (bindgen/operation b 'hasher-add!))
+(def ^:private hasher-finish! (bindgen/operation b 'hasher-finish!))
+(def ^:private stream-writer (bindgen/operation b 'stream-writer))
+(def ^:private stream-write! (bindgen/operation b 'stream-write!))
+(def ^:private stream-reader (bindgen/operation b 'stream-reader))
+(def ^:private stream-read! (bindgen/operation b 'stream-read!))
+(def ^:private reader-phase (bindgen/operation b 'reader-phase))
 (def ^:private destroy! (bindgen/operation b 'destroy!))
 
 (defn- native
@@ -44,7 +52,8 @@
 
 (deftest constants-come-from-the-library
   (is (= {:sha256 32 :aead-key 32 :aead-nonce 12 :aead-tag 16 :x25519-point 32 :x25519-key 32
-          :hkdf-max 8160 :ed25519-sig 64 :ed25519-pk 32 :xwing-secret 32}
+          :hkdf-max 8160 :ed25519-sig 64 :ed25519-pk 32 :xwing-secret 32
+          :stream-extra 17 :tag-message 0 :tag-push 1 :tag-rekey 2 :tag-final 3}
          (:constants b))))
 
 (deftest random-calls-agree-with-c
@@ -126,6 +135,77 @@
     (destroy! q2)
     (na/secret-destroy! s)))
 
+;; ---- streaming: structures that must be used in order ----
+
+(deftest incremental-hash
+  (dotimes [_ 10]
+    (let [parts (vec (repeatedly (rand-int 6) rand-bytes))
+          h     (hasher)]
+      (run! #(hasher-add! h %) parts)
+      (is (= (first (native [(into ["hash-parts" (count parts)] parts)])) (hex (hasher-finish! h))))
+      (is (= :hfn.sodium/out-of-order (error-type #(hasher-add! h (utf8 "more")))))
+      (is (= :hfn.sodium/out-of-order (error-type #(hasher-finish! h))) "no second result")
+      (destroy! h)
+      (is (= :hfn.sodium/destroyed (error-type #(hasher-add! h nil))) "destroyed wins over the phase"))))
+
+(def ^:private tags {:message 0 :push 1 :rekey 2 :final 3})
+
+(defn- random-messages
+  "[message, associated data, tag] for a whole stream."
+  []
+  (conj (vec (repeatedly (rand-int 6) #(vector (rand-bytes) (rand-bytes) (rand-nth [:message :push :rekey]))))
+        [(rand-bytes) (rand-bytes) :final]))
+
+(deftest streams-from-c
+  (dotimes [_ 10]
+    (let [k (na/random-bytes 32) messages (random-messages)
+          [header & cs] (map unhex (str/split (first (native [(into ["stream-write" k (count messages)]
+                                                                    (mapcat (fn [[m ad tag]] [m ad (tags tag)]) messages))])) #" "))
+          r (stream-reader k header)]
+      (doseq [[c [m ad tag]] (map vector cs messages)]
+        (is (= :open (reader-phase r)))
+        (is (= :hfn.sodium/auth-failed (error-type #(stream-read! r (flip c (rand-int (count c))) ad))) "tampered")
+        (is (= [(hex m) tag] (update ((juxt :message :tag) (stream-read! r c ad)) 0 hex)) "and the stream goes on"))
+      (is (= :ended (reader-phase r)))
+      (is (= :hfn.sodium/out-of-order (error-type #(stream-read! r (last cs) nil))))
+      (destroy! r))))
+
+(deftest streams-to-c
+  (dotimes [_ 10]
+    (let [k (na/random-bytes 32) messages (random-messages)
+          {:keys [writer header]} (stream-writer k)
+          cs (mapv (fn [[m ad tag]] (stream-write! writer m ad tag)) messages)]
+      (is (= (str/join (for [[m _ tag] messages] (str (hex m) ":" (tags tag) " ")))
+             (first (native [(into ["stream-read" k header (count cs)] (mapcat (fn [c [_ ad]] [c ad]) cs messages))]))))
+      (is (= :hfn.sodium/out-of-order (error-type #(stream-write! writer nil nil :message))) "nothing after :final")
+      (destroy! writer))))
+
+(deftest streams-keep-their-order-and-direction
+  (let [k (na/random-bytes 32)
+        {:keys [writer header]} (stream-writer k)
+        r (stream-reader k header)
+        [c1 c2] (mapv #(stream-write! writer (utf8 %) nil :message) ["one" "two"])]
+    (is (= :hfn.sodium/auth-failed (error-type #(stream-read! r c2 nil))) "skipping a message")
+    (is (= "one" (text (:message (stream-read! r c1 nil)))))
+    (is (= :hfn.sodium/auth-failed (error-type #(stream-read! r c1 nil))) "replaying one")
+    (is (= :open (reader-phase r)) "a cut-off stream is still open")
+    (is (= :hfn.sodium/bad-input (error-type #(stream-read! writer c2 nil))) "a writer can't read, though C can't tell")
+    (is (= :hfn.sodium/bad-input (error-type #(stream-write! writer nil nil :last))) "an unknown tag")
+    (run! destroy! [writer r])))
+
+(deftest a-failed-call-does-not-change-the-phase
+  (let [one-shot (bindgen/binding-from @#'na/lib api (assoc-in rules [:operations 'stream-read! :params 'state :then] :ended))
+        read!    (bindgen/operation one-shot 'stream-read!)
+        k        (na/random-bytes 32)
+        {:keys [writer header]} (stream-writer k)
+        c        (stream-write! writer (utf8 "one") nil :message)
+        r        (stream-reader k header)]
+    (is (= :hfn.sodium/auth-failed (error-type #(read! r (flip c 5) nil))))
+    (is (= :open (reader-phase r)))
+    (is (= "one" (text (:message (read! r c nil)))))
+    (is (= :ended (reader-phase r)))
+    (run! destroy! [writer r])))
+
 (deftest rules-that-dont-fit-are-refused
   (let [resolved (assoc rules :constants (:constants b))
         bad?     (fn [path f & args] (seq (bindgen/problems api (apply update-in resolved (into [:operations] path) f args))))]
@@ -144,7 +224,17 @@
              ["swapped lengths, mlen style"      '[aead-encrypt :params] merge '{mlen {:length-of ad} adlen {:length-of m}}]
              ["an answer that leaks memory"      '[x25519 :rc] (constantly {:ok 0 :otherwise false})]
              ["a returned map without a secret"  '[xwing-keypair :returns] dissoc :sk]
-             [":rc without a failure"            '[sha-256 :rc] dissoc :error]]]
+             [":rc without a failure"            '[sha-256 :rc] dissoc :error]
+             ["no word on when to call"          '[hasher-add! :params state] dissoc :when]
+             ["a phase that doesn't exist"       '[hasher-add! :params state] assoc :when #{:opened}]
+             ["a next phase that doesn't exist"  '[hasher-finish! :params state] assoc :then :done]
+             ["a phase that nothing leads to"    '[hasher-finish! :params state] dissoc :then]
+             ["no first phase"                   '[hasher :params state] dissoc :starts]
+             ["phases for memory without them"   '[x25519 :params q] assoc :starts :open]
+             ["a case that isn't a choice"       '[stream-write! :params state :then :cases] assoc :last :ended]
+             ["a case on something else"         '[stream-write! :params state :then] assoc :by 'm]
+             ["two choices with one value"       '[stream-write! :params tag :of] assoc :end :tag-final]
+             ["a choice that isn't a number"     '[stream-read! :params tag_p :out-choice] assoc :end :nope]]]
       (is (apply bad? change) what))
     (is (seq (bindgen/problems api (assoc-in rules [:constants :sha256 :c] 'crypto_hash_sha256)))
         "a constant from a function that isn't one")))

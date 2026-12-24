@@ -8,6 +8,14 @@
 ;;   {:length-out p}                  where C writes the length of output p
 ;;   {:null "why"}                    NULL. Refused if the header says nonnull
 ;;   :rc {:ok 0 :otherwise false}     a return code that is an answer, not a failure
+;;   {:choice x :of {k n}}            one of a few values, given as a keyword
+;;   {:out-choice {k n}}              one byte that C writes, returned as a keyword
+;; and the order of calls. A structure can have :phases, a set. Then every operation says:
+;;   {:new :kind :starts phase}
+;;   {:use :kind :arg x :when #{phase} :then phase}   without :then, the phase stays the same;
+;;                                    :then {:by p :cases {k phase}} depends on the choice p
+;;   {:phase :kind}                   as an operation: tells the phase
+;; C may well accept a call at the wrong time, and return garbage.
 {:error-ns hfn.sodium
 
  :constants
@@ -20,11 +28,25 @@
   :hkdf-max     {:c crypto_kdf_hkdf_sha256_bytes_max}
   :ed25519-sig  {:c crypto_sign_ed25519_bytes}
   :ed25519-pk   {:c crypto_sign_ed25519_publickeybytes}
-  :xwing-secret {:c crypto_kem_xwing_sharedsecretbytes}}
+  :xwing-secret {:c crypto_kem_xwing_sharedsecretbytes}
+  :stream-extra {:c crypto_secretstream_xchacha20poly1305_abytes}
+  :tag-message  {:c crypto_secretstream_xchacha20poly1305_tag_message}
+  :tag-push     {:c crypto_secretstream_xchacha20poly1305_tag_push}
+  :tag-rekey    {:c crypto_secretstream_xchacha20poly1305_tag_rekey}
+  :tag-final    {:c crypto_secretstream_xchacha20poly1305_tag_final}}
 
  :memory
  {:x25519-secret {:bytes :x25519-point :input true}
-  :xwing-secret  {:bytes :xwing-secret :input true}}
+  :xwing-secret  {:bytes :xwing-secret :input true}
+  :hasher        {:struct :crypto_hash_sha256_state :size-fn crypto_hash_sha256_statebytes
+                  :phases #{:open :finished}}
+  ;; Writers and readers have the same C type: only these rules keep them apart.
+  :writer        {:struct :crypto_secretstream_xchacha20poly1305_state
+                  :size-fn crypto_secretstream_xchacha20poly1305_statebytes
+                  :phases #{:open :ended}}
+  :reader        {:struct :crypto_secretstream_xchacha20poly1305_state
+                  :size-fn crypto_secretstream_xchacha20poly1305_statebytes
+                  :phases #{:open :ended}}}
 
  :operations
  {sha-256
@@ -122,6 +144,80 @@
             sk {:in sk}}
    :rc {:ok 0 :error :call-failed}
    :returns ss}
+
+  hasher
+  {:doc "An incremental SHA-256."
+   :c crypto_hash_sha256_init, :args []
+   :params {state {:new :hasher :starts :open}}
+   :rc {:ok 0 :error :call-failed}
+   :returns state}
+
+  hasher-add!
+  {:doc "Hash more data."
+   :c crypto_hash_sha256_update, :args [h data]
+   :params {state {:use :hasher :arg h :when #{:open}}
+            in    {:in data}
+            inlen {:length-of in}}
+   :rc {:ok 0 :error :call-failed}
+   :returns nil}
+
+  hasher-finish!
+  {:doc "The hash of everything added. The hasher can't be used again."
+   :c crypto_hash_sha256_final, :args [h]
+   :params {state {:use :hasher :arg h :when #{:open} :then :finished}
+            out   {:out :sha256}}
+   :rc {:ok 0 :error :call-failed}
+   :returns out}
+
+  stream-writer
+  {:doc "Start an encrypted stream under a 32-byte key. The reader needs the header."
+   :c crypto_secretstream_xchacha20poly1305_init_push, :args [k]
+   :params {state  {:new :writer :starts :open}
+            header {:out :header}
+            k      {:in k}}
+   :rc {:ok 0 :error :call-failed}
+   :returns {:writer state :header header}}
+
+  stream-write!
+  {:doc "Encrypt the stream's next message, tagged :message, :push, :rekey or :final. Nothing follows :final."
+   :c crypto_secretstream_xchacha20poly1305_push, :args [w message ad tag]
+   :params {state  {:use :writer :arg w :when #{:open} :then {:by tag :cases {:final :ended}}}
+            c      {:out mlen :plus :stream-extra}
+            clen_p {:length-out c}
+            m      {:in message}
+            mlen   {:length-of m}
+            ad     {:in ad}
+            adlen  {:length-of ad}
+            tag    {:choice tag :of {:message :tag-message :push :tag-push :rekey :tag-rekey :final :tag-final}}}
+   :rc {:ok 0 :error :call-failed}
+   :returns c}
+
+  stream-reader
+  {:doc "Read a stream, given its key and header."
+   :c crypto_secretstream_xchacha20poly1305_init_pull, :args [k header]
+   :params {state  {:new :reader :starts :open}
+            header {:in header}
+            k      {:in k}}
+   :rc {:ok 0 :error :call-failed}
+   :returns state}
+
+  stream-read!
+  {:doc "Decrypt the stream's next message. If anything doesn't match, throws :auth-failed and stays where it was. The stream is complete only if reader-phase says :ended."
+   :c crypto_secretstream_xchacha20poly1305_pull, :args [r ciphertext ad]
+   :params {state  {:use :reader :arg r :when #{:open} :then {:by tag_p :cases {:final :ended}}}
+            m      {:out clen :minus :stream-extra}
+            mlen_p {:length-out m}
+            tag_p  {:out-choice {:message :tag-message :push :tag-push :rekey :tag-rekey :final :tag-final}}
+            c      {:in ciphertext :min :stream-extra :too-short :auth-failed}
+            clen   {:length-of c}
+            ad     {:in ad}
+            adlen  {:length-of ad}}
+   :rc {:ok 0 :error :auth-failed}
+   :returns {:message m :tag tag_p}}
+
+  reader-phase
+  {:doc "Is the stream :open or :ended? A stream that stops while :open was cut short."
+   :phase :reader, :args [r]}
 
   destroy!
   {:doc "Zero and free guarded memory."
