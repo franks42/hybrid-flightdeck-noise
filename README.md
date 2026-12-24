@@ -48,6 +48,34 @@ What this doesn't show:
 - **Flaws that both versions share.** They follow the same design and use the same C libraries, so
   their agreement can't reveal a mistake in either.
 
+## How the layers fit
+
+Each layer does one job, and knows nothing about the ones above it:
+
+| layer                  | what it contributes                                                                                    |
+|------------------------|--------------------------------------------------------------------------------------------------------|
+| ML-KEM-768             | encrypts a random value to a public key; both sides hash that value into a shared secret               |
+| X25519                 | a second, classical shared secret                                                                      |
+| X-Wing                 | joins the two into one KEM: one seed, one public key, one ciphertext, one shared secret                |
+| the handshake (KKnoss) | decides whose key each exchange is aimed at, and so who is authenticated and what has forward secrecy  |
+| FlightDeck             | hashes the transcript, turns the shared secrets into session keys, and encrypts with them              |
+
+The handshake makes three X-Wing exchanges, and all three secrets go into the session keys:
+
+| exchange          | aimed at                      | what it adds                                                                   |
+|-------------------|-------------------------------|--------------------------------------------------------------------------------|
+| message 1, `skem` | the responder's long-term key | authenticates the responder, and encrypts message 1's payload                  |
+| message 2, `ekem` | the initiator's one-time key  | forward secrecy: long-term keys that leak later don't reveal the session       |
+| message 2, `skem` | the initiator's long-term key | authenticates the initiator                                                    |
+
+- **No key is ever sent.** Both sides derive the session keys from the three secrets. Only
+  X-Wing's public keys and ciphertexts travel.
+- **Encrypting to a key proves nothing about the sender,** because anyone can do it with a public
+  key. It's the _recipient_ who is proven, by using what only its secret key could open. That is
+  why message 1 can be forged, and why the initiator is proven last.
+
+[xwing-rebuild.md](xwing-rebuild.md) takes the X-Wing layer apart.
+
 ## Build and run
 
 ```sh
