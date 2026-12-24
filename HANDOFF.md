@@ -45,7 +45,7 @@ byte on Babashka, and preferably on JVM Clojure too.
 
 ## Open questions
 
-- Should `hfn.bindgen` become its own library, or a part of nacljc? Suggestion after the libsodium trial: its own library, but only once a third C API needs it. nacljc's hand-written wrappers do more, and are tested; don't replace them.
+None right now.
 
 ## Decisions
 
@@ -57,6 +57,7 @@ byte on Babashka, and preferably on JVM Clojure too.
 - 2026-12-23: Native C is the reference for the bindings (Frank) — two bindings by the same author over the same FFI can share a mistake.
 - 2026-12-23: The port uses the generated binding, and the hand-written one is gone — native C replaced it as the reference.
 - 2026-12-23: Hold off on Safe C and `__counted_by` annotations (Frank) — AddressSanitizer checks the libraries' real memory accesses without changing them. `flightdeck.c` gives 377 errors under clang's `-fbounds-safety` unannotated, so checking it that way means keeping a fork; annotating a copy of the header is cheap, but only replaces the length rules. Safe C itself wasn't tried; it is still alpha.
+- 2026-12-23: `hfn.bindgen` is to become its own library, but not yet (Frank) — it deserves one once we have kicked the tires some more. Until then it stays here. nacljc keeps its hand-written wrappers, which do more.
 
 ## Step 0: build and run on the Mac
 
