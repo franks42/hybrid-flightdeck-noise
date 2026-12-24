@@ -1,0 +1,23 @@
+;; GENERATED from sodium.h by `bb gen:api`. Don't edit: see sodium.rules.edn.
+{:enums
+ {}
+ :functions
+ {crypto_aead_chacha20poly1305_ietf_abytes {:returns :size_t, :params []}
+  crypto_aead_chacha20poly1305_ietf_decrypt {:returns :int, :params [[m [:pointer :unsigned-char]] [mlen_p [:pointer :unsigned-long-long]] [nsec [:pointer :unsigned-char]] [c [:pointer :unsigned-char :const]] [clen :unsigned-long-long] [ad [:pointer :unsigned-char :const]] [adlen :unsigned-long-long] [npub [:pointer :unsigned-char :const]] [k [:pointer :unsigned-char :const]]], :non-null [c npub k]}
+  crypto_aead_chacha20poly1305_ietf_encrypt {:returns :int, :params [[c [:pointer :unsigned-char]] [clen_p [:pointer :unsigned-long-long]] [m [:pointer :unsigned-char :const]] [mlen :unsigned-long-long] [ad [:pointer :unsigned-char :const]] [adlen :unsigned-long-long] [nsec [:pointer :unsigned-char :const]] [npub [:pointer :unsigned-char :const]] [k [:pointer :unsigned-char :const]]], :non-null [c npub k]}
+  crypto_aead_chacha20poly1305_ietf_keybytes {:returns :size_t, :params []}
+  crypto_aead_chacha20poly1305_ietf_npubbytes {:returns :size_t, :params []}
+  crypto_hash_sha256 {:returns :int, :params [[out [:pointer :unsigned-char]] [in [:pointer :unsigned-char :const]] [inlen :unsigned-long-long]], :non-null [out]}
+  crypto_hash_sha256_bytes {:returns :size_t, :params []}
+  crypto_kdf_hkdf_sha256_bytes_max {:returns :size_t, :params []}
+  crypto_kdf_hkdf_sha256_expand {:returns :int, :params [[out [:pointer :unsigned-char]] [out_len :size_t] [ctx [:pointer :char :const]] [ctx_len :size_t] [prk [:pointer :unsigned-char :const 32]]], :non-null [out]}
+  crypto_kem_xwing_dec {:returns :int, :params [[ss [:pointer :unsigned-char 32]] [ct [:pointer :unsigned-char :const 1120]] [sk [:pointer :unsigned-char :const 32]]], :non-null [ss ct sk]}
+  crypto_kem_xwing_enc {:returns :int, :params [[ct [:pointer :unsigned-char 1120]] [ss [:pointer :unsigned-char 32]] [pk [:pointer :unsigned-char :const 1216]]], :non-null [ct ss pk]}
+  crypto_kem_xwing_seed_keypair {:returns :int, :params [[pk [:pointer :unsigned-char 1216]] [sk [:pointer :unsigned-char 32]] [seed [:pointer :unsigned-char :const 32]]], :non-null [pk sk seed]}
+  crypto_kem_xwing_sharedsecretbytes {:returns :size_t, :params []}
+  crypto_scalarmult_curve25519 {:returns :int, :params [[q [:pointer :unsigned-char]] [n [:pointer :unsigned-char :const]] [p [:pointer :unsigned-char :const]]], :non-null [q n p]}
+  crypto_scalarmult_curve25519_bytes {:returns :size_t, :params []}
+  crypto_scalarmult_curve25519_scalarbytes {:returns :size_t, :params []}
+  crypto_sign_ed25519_bytes {:returns :size_t, :params []}
+  crypto_sign_ed25519_publickeybytes {:returns :size_t, :params []}
+  crypto_sign_verify_detached {:returns :int, :params [[sig [:pointer :unsigned-char :const]] [m [:pointer :unsigned-char :const]] [mlen :unsigned-long-long] [pk [:pointer :unsigned-char :const]]], :non-null [sig pk]}}}

@@ -31,10 +31,15 @@ byte on Babashka, and preferably on JVM Clojure too.
 - The binding is tested against C that uses the headers natively: the same random calls
   through `tests/flightdeck_driver.c`, the limits at which C aborts, and live handshakes
   with `libhfn` in both roles.
+- The engine tried on a second library: nine libsodium functions, `tests/clj/hfn/sodium.rules.edn`,
+  tested against native C. It held up, with additions: exact sizes, sizes from the library's own
+  functions, output lengths through a pointer, several results, and return codes that are answers.
+  It doesn't yet do what nacljc does beyond the call: wipe the stack, and return nacljc secrets.
 
 ## Open questions
 
-- Should `hfn.bindgen` become its own library, or a part of nacljc? Suggestion: first try it on a second C API, such as a few libsodium functions that nacljc wraps by hand.
+- Should `hfn.bindgen` become its own library, or a part of nacljc? Suggestion after the libsodium trial: its own library, but only once a third C API needs it. nacljc's hand-written wrappers do more, and are tested; don't replace them.
+- Bounds annotations (`__counted_by`, as in Safe C and clang's `-fbounds-safety`): use them as the source of the length rules? Suggestion: not yet. First run the C drivers under AddressSanitizer, which checks c-flightdeck's real memory accesses without annotating it.
 
 ## Decisions
 

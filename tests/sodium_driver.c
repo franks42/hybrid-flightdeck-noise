@@ -1,0 +1,101 @@
+/*
+ * The reference for the libsodium binding in tests/clj/hfn/sodium_test.clj: calls libsodium
+ * natively. Secrets are shown as their SHA-256, because the binding keeps them in guarded
+ * memory. "refused" means that the function returned an error.
+ */
+#include <sodium.h>
+
+#include "driver.h"
+
+static void print_result(int ret, const uint8_t *p, size_t n)
+{
+    if (ret == 0) {
+        print_hex(p, n);
+    } else {
+        printf("refused");
+    }
+}
+
+static void print_secret(int ret, const uint8_t *p, size_t n)
+{
+    uint8_t h[crypto_hash_sha256_BYTES];
+    crypto_hash_sha256(h, p, n);
+    print_result(ret, h, sizeof h);
+}
+
+static bytes sized_arg(size_t n)
+{
+    bytes b = hex_arg();
+    if (b.n != n) {
+        die("wrong size");
+    }
+    return b;
+}
+
+int main(void)
+{
+    static char line[1 << 17];
+
+    if (sodium_init() < 0) {
+        die("sodium_init");
+    }
+    while (fgets(line, sizeof line, stdin) != NULL) { /* a test tool: buffers aren't freed */
+        const char *op = strtok(line, " \n");
+
+        if (op == NULL) {
+            die("empty line");
+        } else if (strcmp(op, "sha-256") == 0) {
+            bytes   m = hex_arg();
+            uint8_t h[crypto_hash_sha256_BYTES];
+            print_result(crypto_hash_sha256(h, m.p, m.n), h, sizeof h);
+        } else if (strcmp(op, "aead-encrypt") == 0) {
+            bytes k = sized_arg(crypto_aead_chacha20poly1305_ietf_KEYBYTES);
+            bytes n = sized_arg(crypto_aead_chacha20poly1305_ietf_NPUBBYTES);
+            bytes m = hex_arg(), ad = hex_arg();
+            uint8_t           *c = buffer(m.n + crypto_aead_chacha20poly1305_ietf_ABYTES);
+            unsigned long long c_len;
+            int ret = crypto_aead_chacha20poly1305_ietf_encrypt(c, &c_len, m.p, m.n, ad.p, ad.n,
+                                                                NULL, n.p, k.p);
+            print_result(ret, c, c_len);
+        } else if (strcmp(op, "x25519") == 0) {
+            bytes   sk = sized_arg(crypto_scalarmult_curve25519_SCALARBYTES);
+            bytes   pk = sized_arg(crypto_scalarmult_curve25519_BYTES);
+            uint8_t q[crypto_scalarmult_curve25519_BYTES];
+            int     ret = crypto_scalarmult_curve25519(q, sk.p, pk.p);
+            print_secret(ret, q, sizeof q);
+        } else if (strcmp(op, "hkdf-expand") == 0) {
+            bytes    prk = sized_arg(crypto_kdf_hkdf_sha256_KEYBYTES), ctx = hex_arg();
+            size_t   n   = int_arg();
+            uint8_t *out = buffer(n);
+            int ret = crypto_kdf_hkdf_sha256_expand(out, n, (const char *) ctx.p, ctx.n, prk.p);
+            print_result(ret, out, n);
+        } else if (strcmp(op, "sign") == 0) { /* public key and signature, as test data */
+            bytes   seed = sized_arg(crypto_sign_SEEDBYTES), m = hex_arg();
+            uint8_t pk[crypto_sign_PUBLICKEYBYTES], sk[crypto_sign_SECRETKEYBYTES];
+            uint8_t sig[crypto_sign_BYTES];
+            crypto_sign_seed_keypair(pk, sk, seed.p);
+            crypto_sign_detached(sig, NULL, m.p, m.n, sk);
+            print_hex(pk, sizeof pk);
+            putchar(' ');
+            print_hex(sig, sizeof sig);
+        } else if (strcmp(op, "xwing-keypair") == 0) {
+            bytes   seed = sized_arg(crypto_kem_xwing_SEEDBYTES);
+            uint8_t pk[crypto_kem_xwing_PUBLICKEYBYTES], sk[crypto_kem_xwing_SECRETKEYBYTES];
+            int     ret = crypto_kem_xwing_seed_keypair(pk, sk, seed.p);
+            print_result(ret, pk, sizeof pk);
+            putchar(' ');
+            print_secret(ret, sk, sizeof sk);
+        } else if (strcmp(op, "xwing-decapsulate") == 0) {
+            bytes   sk = sized_arg(crypto_kem_xwing_SECRETKEYBYTES);
+            bytes   ct = sized_arg(crypto_kem_xwing_CIPHERTEXTBYTES);
+            uint8_t ss[crypto_kem_xwing_SHAREDSECRETBYTES];
+            int     ret = crypto_kem_xwing_dec(ss, ct.p, sk.p);
+            print_secret(ret, ss, sizeof ss);
+        } else {
+            die("unknown command");
+        }
+        putchar('\n');
+        fflush(stdout);
+    }
+    return 0;
+}

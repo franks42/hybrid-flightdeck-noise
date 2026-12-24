@@ -1,0 +1,128 @@
+;; A trial of the rule format on a second library: a few libsodium functions. The format is
+;; described in flightdeck.rules.edn; these use what c-flightdeck didn't need:
+;;   {:c function}                    a constant that the library itself gives
+;;   {:in x :bytes n}                 exactly n bytes. Not needed when the header has x[n]
+;;   {:in x :min n :too-short error}  at least n bytes
+;;   {:out p :plus n}, :minus n       a length parameter, plus or minus a constant
+;;   {:out :header}                   the size that the header gives, as in ct[1120]
+;;   {:length-out p}                  where C writes the length of output p
+;;   {:null "why"}                    NULL. Refused if the header says nonnull
+;;   :rc {:ok 0 :otherwise false}     a return code that is an answer, not a failure
+{:error-ns hfn.sodium
+
+ :constants
+ {:sha256       {:c crypto_hash_sha256_bytes}
+  :aead-key     {:c crypto_aead_chacha20poly1305_ietf_keybytes}
+  :aead-nonce   {:c crypto_aead_chacha20poly1305_ietf_npubbytes}
+  :aead-tag     {:c crypto_aead_chacha20poly1305_ietf_abytes}
+  :x25519-point {:c crypto_scalarmult_curve25519_bytes}
+  :x25519-key   {:c crypto_scalarmult_curve25519_scalarbytes}
+  :hkdf-max     {:c crypto_kdf_hkdf_sha256_bytes_max}
+  :ed25519-sig  {:c crypto_sign_ed25519_bytes}
+  :ed25519-pk   {:c crypto_sign_ed25519_publickeybytes}
+  :xwing-secret {:c crypto_kem_xwing_sharedsecretbytes}}
+
+ :memory
+ {:x25519-secret {:bytes :x25519-point :input true}
+  :xwing-secret  {:bytes :xwing-secret :input true}}
+
+ :operations
+ {sha-256
+  {:doc "SHA-256 of data."
+   :c crypto_hash_sha256, :args [data]
+   :params {out   {:out :sha256}
+            in    {:in data}
+            inlen {:length-of in}}
+   :rc {:ok 0 :error :call-failed}
+   :returns out}
+
+  aead-encrypt
+  {:doc "ChaCha20-Poly1305 (IETF): ciphertext, then the tag. Never use a nonce twice with a key."
+   :c crypto_aead_chacha20poly1305_ietf_encrypt, :args [k nonce plaintext ad]
+   :params {c      {:out mlen :plus :aead-tag}
+            clen_p {:length-out c}
+            m      {:in plaintext}
+            mlen   {:length-of m}
+            ad     {:in ad}
+            adlen  {:length-of ad}
+            nsec   {:null "not used by this construction"}
+            npub   {:in nonce :bytes :aead-nonce}
+            k      {:in k :bytes :aead-key}}
+   :rc {:ok 0 :error :call-failed}
+   :returns c}
+
+  aead-decrypt
+  {:doc "The reverse of aead-encrypt. Throws :auth-failed if anything doesn't match."
+   :c crypto_aead_chacha20poly1305_ietf_decrypt, :args [k nonce ciphertext ad]
+   :params {m      {:out clen :minus :aead-tag}
+            mlen_p {:length-out m}
+            nsec   {:null "not used by this construction"}
+            c      {:in ciphertext :min :aead-tag :too-short :auth-failed}
+            clen   {:length-of c}
+            ad     {:in ad}
+            adlen  {:length-of ad}
+            npub   {:in nonce :bytes :aead-nonce}
+            k      {:in k :bytes :aead-key}}
+   :rc {:ok 0 :error :auth-failed}
+   :returns m}
+
+  x25519
+  {:doc "The X25519 shared secret, in guarded memory."
+   :c crypto_scalarmult_curve25519, :args [sk pk]
+   :params {q {:new :x25519-secret :bytes :x25519-point}
+            n {:in sk :bytes :x25519-key}
+            p {:in pk :bytes :x25519-point}}
+   :rc {:ok 0 :error :low-order-point}
+   :returns q}
+
+  hkdf-expand
+  {:doc "HKDF-SHA-256 expand: n bytes from a 32-byte pseudorandom key and a context."
+   :c crypto_kdf_hkdf_sha256_expand, :args [prk context n]
+   :params {out     {:out out_len}
+            out_len {:int n :range [0 :hkdf-max] :error :bad-length}
+            ctx     {:in context}
+            ctx_len {:length-of ctx}
+            prk     {:in prk}} ; the header has prk[32]
+   :rc {:ok 0 :error :call-failed}
+   :returns out}
+
+  ed25519-verify?
+  {:doc "Is sig a valid Ed25519 signature of msg under pk?"
+   :c crypto_sign_verify_detached, :args [pk msg sig]
+   :params {sig  {:in sig :bytes :ed25519-sig}
+            m    {:in msg}
+            mlen {:length-of m}
+            pk   {:in pk :bytes :ed25519-pk}}
+   :rc {:ok 0 :otherwise false}
+   :returns true}
+
+  xwing-keypair
+  {:doc "The X-Wing key pair of a 32-byte seed. The secret key is in guarded memory."
+   :c crypto_kem_xwing_seed_keypair, :args [seed]
+   :params {pk   {:out :header}
+            sk   {:new :xwing-secret}
+            seed {:in seed}}
+   :rc {:ok 0 :error :call-failed}
+   :returns {:pk pk :sk sk}}
+
+  xwing-encapsulate
+  {:doc "A fresh shared secret for the holder of pk."
+   :c crypto_kem_xwing_enc, :args [pk]
+   :params {ct {:out :header}
+            ss {:new :xwing-secret}
+            pk {:in pk}}
+   :rc {:ok 0 :error :call-failed}
+   :returns {:ciphertext ct :shared-secret ss}}
+
+  xwing-decapsulate
+  {:doc "The shared secret in ciphertext ct."
+   :c crypto_kem_xwing_dec, :args [sk ct]
+   :params {ss {:new :xwing-secret}
+            ct {:in ct}
+            sk {:in sk}}
+   :rc {:ok 0 :error :call-failed}
+   :returns ss}
+
+  destroy!
+  {:doc "Zero and free guarded memory."
+   :free true, :args [x]}}}

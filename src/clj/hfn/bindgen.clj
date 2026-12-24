@@ -91,70 +91,122 @@
 
 (def ^:private rule-keys
   "Each kind of rule, and the options it may have."
-  {:use #{:arg}, :new #{}, :in #{:max :only-bytes :drop-last :take-last :too-short}
-   :length-of #{}, :size-of #{}, :out #{}, :null-if-zero #{}
+  {:use #{:arg}, :new #{:bytes}
+   :in #{:max :min :bytes :only-bytes :drop-last :take-last :too-short}
+   :length-of #{}, :size-of #{}, :out #{:plus :minus}, :length-out #{}, :null-if-zero #{}, :null #{}
    :int #{:range :error}, :value #{}, :enum #{}})
 
 (defn- rule-kind [rule]
   (first (filter rule-keys (keys rule))))
 
+(defn- constant
+  "x, or the constant it names. Constants that C functions give are numbers
+   by the time this is called."
+  [rules x]
+  (if (keyword? x) (get-in rules [:constants x]) x))
+
+(def ^:private byte-types #{:uint8_t :unsigned-char :char})
+(def ^:private length-types #{:size_t :unsigned-long-long})
+
+(defn- stated-size
+  "The array size the header gives for a parameter, as in ct[1120], or nil."
+  [ctype]
+  (when (vector? ctype) (first (filter int? ctype))))
+
 (defn- param-problems
   "What is wrong with the rule of one C parameter."
-  [{:keys [api rules]} {:keys [args params]} [param ctype]]
+  [{:keys [api rules]} {:keys [c args params]} [param ctype]]
   (let [rule     (get params param)
         kind     (rule-kind rule)
         v        (get rule kind)
-        constant #(if (keyword? %) (get-in rules [:constants %]) %)
-        size?    #(nat-int? (constant %))
+        const    #(constant rules %)
+        size?    #(nat-int? (const %))
         kind-of  #(rule-kind (get params %))
-        [ptr base const] (if (vector? ctype) ctype [nil ctype nil])
-        bytes?   (and ptr (= :uint8_t base))
+        ptr      (vector? ctype)
+        base     (if ptr (second ctype) ctype)
+        const?   (and ptr (some #{:const} ctype))
+        stated   (stated-size ctype)
+        size     (or stated (const (:bytes rule)))
+        bytes?   (and ptr (contains? byte-types base))
         memory   (when (#{:use :new} kind) (get-in rules [:memory v]))
-        ;; does a length parameter speak for this pointer?
-        measured? (some (fn [[_ r]] (= param (:length-of r))) params)
+        non-null? (some #{param} (get-in api [:functions c :non-null]))
+        told?    (fn [k] (some (fn [[_ r]] (= param (k r))) params))
         problem  (fn [ok? msg] (when-not ok? (str param ": " msg)))
-        ;; by the header's convention, x_len is the length of x and nothing else
-        len      (symbol (str param "_len"))
-        own-len? (or (not bytes?) (not (contains? params len))
+        ;; by the headers' convention, x_len or xlen is the length of x and nothing else
+        len      (first (filter #(contains? params %) [(symbol (str param "_len")) (symbol (str param "len"))]))
+        own-len? (or (not bytes?) (nil? len)
                      (case kind
                        :in  (= param (:length-of (get params len)))
                        :new (= param (:size-of (get params len)))
-                       (= len v)))]
+                       (= len v)))
+        ;; the least that a length parameter can be
+        least    (fn [p] (let [r (get params p)]
+                           (case (rule-kind r)
+                             :int       (const (first (:range r)))
+                             :length-of (or (const (:min (get params (:length-of r)))) 0)
+                             0)))]
     (if (or (nil? kind) (not (set/subset? (set (keys (dissoc rule kind))) (rule-keys kind))))
       [(str param ": needs one known rule, got " (pr-str rule))]
       (remove
        nil?
-       (cons
+       (list*
         (problem own-len? (str "its length must be " len))
+        (problem (not (and stated (:bytes rule))) (str "the header already says " stated " bytes"))
+        (problem (or (nil? (:bytes rule)) (size? (:bytes rule))) "bad :bytes")
         (case kind
           :use  [(problem (and ptr memory (= base (:struct memory))) (str (pr-str v) " doesn't match C type " ctype))
                  (problem (some #{(:arg rule)} args) "unknown argument")]
-          :new  [(problem (and ptr (not const) memory (if (:struct memory) (= base (:struct memory)) bytes?))
+          :new  [(problem (and ptr (not const?) memory (if (:struct memory) (= base (:struct memory)) bytes?))
                           (str (pr-str v) " doesn't match C type " ctype))
-                 (problem (or (:struct memory) (some (fn [[_ r]] (= param (:size-of r))) params))
-                          "C must be told its size (:size-of)")]
-          :in   [(problem (and bytes? const) "an input must be a const uint8_t pointer")
+                 (problem (or (:struct memory) (told? :size-of) size)
+                          "nothing says how much C writes (:size-of, :bytes or the header)")
+                 (problem (or (nil? size) (= size (const (:bytes memory))))
+                          (str "C writes " size " bytes, but " v " has " (const (:bytes memory))))]
+          :in   [(problem (and bytes? const?) "an input must be a const pointer to bytes")
                  (problem (some #{v} args) "unknown argument")
                  (problem (not (and (:drop-last rule) (:take-last rule))) ":drop-last and :take-last exclude each other")
-                 (problem (every? size? (keep rule [:max :drop-last :take-last])) "bad size")
-                 (problem (= (some? (or (:drop-last rule) (:take-last rule))) (some? (:too-short rule)))
-                          "a part needs :too-short, and only a part")
-                 (problem (or measured? (:take-last rule)) "C must be told its length (:length-of)")]
-          :out  [(problem (and bytes? (not const)) "an output must be a writable uint8_t pointer")
-                 (problem (if (symbol? v) (#{:length-of :int} (kind-of v)) (size? v)) "unknown size")]
+                 (problem (every? size? (keep rule [:max :min :drop-last :take-last])) "bad size")
+                 (problem (= (some? (some rule [:drop-last :take-last :min])) (some? (:too-short rule)))
+                          "a part or a minimum needs :too-short, and only those")
+                 (problem (or (told? :length-of) (:take-last rule) size)
+                          "nothing says how much C reads (:length-of, :bytes or the header)")]
+          :out  [(problem (and bytes? (not const?)) "an output must be a writable pointer to bytes")
+                 (problem (cond (= v :header) stated
+                                stated        false
+                                (symbol? v)   (#{:length-of :int} (kind-of v))
+                                :else         (size? v))
+                          (if stated "the header gives its size: use :header" "unknown size"))
+                 (problem (every? size? (keep rule [:plus :minus])) "bad :plus or :minus")
+                 (problem (or (nil? (:minus rule)) (and (symbol? v) (<= (const (:minus rule)) (least v))))
+                          (str v " can be less than " (:minus rule)))]
+          :length-out [(problem (and ptr (not const?) (= :unsigned-long-long base)) "not a pointer to an unsigned long long")
+                       (problem (= :out (kind-of v)) (str v " isn't an output"))
+                       (problem (#{(str v "len_p") (str v "_len_p")} (str param)) (str "by its name, not the length of " v))]
           :null-if-zero [(problem ptr "only a pointer can be NULL")
+                         (problem (not non-null?) "the header says it can't be NULL")
                          (problem (= 0 (:value (get params v))) (str v " isn't the constant 0"))]
-          :length-of [(problem (= :size_t ctype) "a length must be a size_t")
+          :null      [(problem ptr "only a pointer can be NULL")
+                      (problem (not non-null?) "the header says it can't be NULL")
+                      (problem (string? v) "say why it can be NULL")]
+          :length-of [(problem (length-types ctype) "a length must be a size_t or an unsigned long long")
                       (problem (= :in (kind-of v)) (str v " isn't an input"))]
-          :size-of   [(problem (= :size_t ctype) "a size must be a size_t")
+          :size-of   [(problem (length-types ctype) "a size must be a size_t or an unsigned long long")
                       (problem (= :new (kind-of v)) (str v " isn't new memory"))]
-          :int  [(problem (#{:size_t :unsigned-int} ctype) "not an unsigned integer in C")
+          :int  [(problem (contains? (conj length-types :unsigned-int) ctype) "not an unsigned integer in C")
                  (problem (some #{v} args) "unknown argument")
-                 (problem (let [[lo hi] (:range rule)] (and (nat-int? lo) (int? hi) (<= lo hi 2147483647)))
+                 (problem (let [[lo hi] (map const (:range rule))] (and (nat-int? lo) (int? hi) (<= lo hi 2147483647)))
                           "needs a :range within 0..2^31-1")]
-          :value [(problem (#{:size_t :unsigned-int} ctype) "not an unsigned integer in C")
+          :value [(problem (contains? (conj length-types :unsigned-int) ctype) "not an unsigned integer in C")
                   (problem (size? v) "bad constant")]
           :enum [(problem (get-in api [:enums base v]) (str v " isn't a constant of " base))]))))))
+
+(defn- returned-params
+  "The parameters whose contents :returns uses."
+  [returns]
+  (cond (symbol? returns) [returns]
+        (vector? returns) (rest returns)
+        (map? returns)    (mapcat returned-params (vals returns))
+        :else             []))
 
 (defn- operation-problems [{:keys [api rules] :as b} [op-name {:keys [c args params returns rc] :as op}]]
   (map
@@ -167,7 +219,13 @@
      (let [f         (get-in api [:functions c])
            declared  (map first (:params f))
            used-args (set (mapcat (juxt :arg :in :int) (vals params)))
-           readable? #(#{:new :out} (rule-kind (get params %)))]
+           kind-of   #(rule-kind (get params %))
+           new       (for [[p r] params :when (:new r)] p)
+           result-ok? (fn result-ok? [r]
+                        (cond (symbol? r) (#{:new :out} (kind-of r))
+                              (vector? r) (and (= :concat (first r)) (every? #(= :out (kind-of %)) (rest r)))
+                              (map? r)    (every? result-ok? (vals r))
+                              :else       (or (nil? r) (true? r))))]
        (if-not f
          [(str "the header has no function " c)]
          (concat
@@ -177,25 +235,30 @@
           (when-not (= (some? rc) (= :int (:returns f)))
             ["a function that returns int needs :rc, and only such a function"])
           (when-not (#{:void :int} (:returns f)) ["unsupported return type"])
-          (when-not (cond (nil? returns)    true
-                          (symbol? returns) (readable? returns)
-                          (vector? returns) (and (= :concat (first returns))
-                                                 (every? #(= :out (rule-kind (get params %))) (rest returns))))
-            [":returns must name outputs"])
-          (when-let [unused (seq (for [[p r] params :when (and (:new r) (not= p returns))] p))]
+          (when (and rc (not (#{#{:ok :error} #{:ok :otherwise}} (set (keys rc)))))
+            [":rc needs :ok, and either :error or :otherwise"])
+          (when (and (contains? rc :otherwise) (seq new)) [":otherwise would leak the new memory"])
+          (when-not (result-ok? returns) [":returns must name outputs"])
+          (when-let [unused (seq (remove (set (returned-params returns)) new))]
             [(str "new memory that isn't returned would leak: " (str/join ", " unused))])))))))
+
+(defn- constant-problems [{:keys [functions]} {:keys [constants]}]
+  (for [[k v] constants
+        :when (not (or (nat-int? v) (= {:returns :size_t :params []} (get functions (:c v)))))]
+    (str "constant " k ": needs a number, or a C function of the header without parameters that returns size_t")))
 
 (defn problems
   "Everything in the rules that is incomplete or contradicts the API; nil if
-   nothing."
+   nothing. Constants that C functions give must have been resolved."
   [api rules]
-  (seq (mapcat #(operation-problems {:api api :rules rules} %) (:operations rules))))
+  (seq (or (seq (constant-problems api rules))
+           (mapcat #(operation-problems {:api api :rules rules} %) (:operations rules)))))
 
 ;; ---------------------------------------------------------------------------
 ;; Loading
 ;; ---------------------------------------------------------------------------
 
-(def ^:private ffi-types {:size_t :size_t, :unsigned-int :uint, :int :int, :void :void})
+(def ^:private ffi-types {:size_t :size_t, :unsigned-long-long :ulong, :unsigned-int :uint, :int :int, :void :void})
 
 (defn- c-function [lib api c]
   (let [{:keys [params returns]} (get-in api [:functions c])]
@@ -214,16 +277,20 @@
   "A binding of library lib from API and rules data. Throws ::bad-rules, with
    all :problems, if they don't fit together."
   [lib api rules]
-  (when-let [ps (problems api rules)]
-    (throw (ex-info (str "hfn: the rules don't fit the API:\n  " (str/join "\n  " ps))
-                    {:type ::bad-rules :problems (vec ps)})))
-  (assoc rules
-         :api api
-         :sizes (update-vals (:memory rules)
-                             (fn [{:keys [bytes size-fn]}]
-                               (or bytes ((ffi/cfn lib (str size-fn) [] :size_t)))))
-         :c-functions (into {} (map (fn [c] [c (c-function lib api c)]))
-                            (keep :c (vals (:operations rules))))))
+  (let [check   (fn [ps]
+                  (when (seq ps)
+                    (throw (ex-info (str "hfn: the rules don't fit the API:\n  " (str/join "\n  " ps))
+                                    {:type ::bad-rules :problems (vec ps)}))))
+        size-of (fn [f] ((ffi/cfn lib (str f) [] :size_t)))
+        _       (check (constant-problems api rules))
+        rules   (update rules :constants update-vals #(if (map? %) (size-of (:c %)) %))]
+    (check (problems api rules))
+    (assoc rules
+           :api api
+           :sizes (update-vals (:memory rules)
+                               (fn [{:keys [bytes size-fn]}] (if bytes (constant rules bytes) (size-of size-fn))))
+           :c-functions (into {} (map (fn [c] [c (c-function lib api c)]))
+                              (keep :c (vals (:operations rules)))))))
 
 (defn load-binding [lib api-resource rules-resource]
   (binding-from lib (read-resource api-resource) (read-resource rules-resource)))
@@ -232,9 +299,13 @@
 ;; Generating a wrapper
 ;; ---------------------------------------------------------------------------
 
-(defn- view? [b x]
+(defn- readable-native?
+  "Is x native memory that can be an input: a view, or a kind with :input true?"
+  [b x]
   (and (instance? Native x)
-       (some #(contains? (:views %) (.-kind ^Native x)) (vals (:memory b)))))
+       (let [kind (.-kind ^Native x)]
+         (or (get-in b [:memory kind :input])
+             (some #(contains? (:views %) kind) (vals (:memory b)))))))
 
 (defn- input-length [x]
   (cond (nil? x)       0
@@ -260,24 +331,27 @@
 
 (defn- checker
   "A function that checks the argument a rule uses, or nil."
-  [b const rule]
+  [b const rule stated]
   (case (rule-kind rule)
     :use (let [{:keys [use arg]} rule] #(live-ptr b (% arg) use))
     :int (let [{:keys [int range error]} rule
-               [lo hi] range]
+               [lo hi] (map const range)]
            #(let [x (% int)]
               (when-not (and (int? x) (<= lo x hi))
                 (fail b (or error :bad-input) (str int " must be an integer from " lo " to " hi)))))
     :in  (let [{:keys [in only-bytes too-short]} rule
+               exact (or stated (const (:bytes rule)))
                most  (const (:max rule))
-               least (const (or (:drop-last rule) (:take-last rule) 0))]
+               least (const (or (:drop-last rule) (:take-last rule) (:min rule) 0))]
            #(let [x (% in)]
               (when-not (or (bytes? x)
-                            (and (not only-bytes) (or (nil? x) (na/secret? x) (view? b x))))
+                            (and (not only-bytes) (or (nil? x) (na/secret? x) (readable-native? b x))))
                 (fail b :bad-input (str in " must be a byte array" (when-not only-bytes ", a secret or a native key"))))
-              (when (view? b x) (live-ptr b x (.-kind ^Native x)))
-              (when (and most (> (input-length x) most)) (fail b :bad-length (str in " is longer than " most " bytes")))
-              (when (< (input-length x) least) (fail b too-short (str in " is shorter than " least " bytes")))))
+              (when (instance? Native x) (live-ptr b x (.-kind ^Native x)))
+              (let [n (input-length x)]
+                (when (and exact (not= n exact)) (fail b :bad-length (str in " must be " exact " bytes, got " n)))
+                (when (and most (> n most)) (fail b :bad-length (str in " is longer than " most " bytes")))
+                (when (< n least) (fail b too-short (str in " is shorter than " least " bytes"))))))
     nil))
 
 (defn- part
@@ -296,22 +370,24 @@
     (.toByteArray out)))
 
 (defn- call-operation [b {:keys [c args params returns rc]}]
-  (let [const    (fn [x] (if (keyword? x) (get-in b [:constants x]) x))
-        names    (map first (get-in b [:api :functions c :params]))
-        ctypes   (into {} (get-in b [:api :functions c :params]))
+  (let [const    #(constant b %)
+        f        (get-in b [:api :functions c])
+        names    (map first (:params f))
+        ctypes   (into {} (:params f))
+        non-null (set (:non-null f))
         call     (get-in b [:c-functions c])
         by-kind  (fn [k] (filterv #(= k (rule-kind (params %))) names))
         arg-of   (fn [p] (let [r (params p)] (or (:arg r) (:in r) (:int r))))
         ;; arguments are checked in the order in which they are given
         checks   (vec (for [a args, p names
                             :when (= a (arg-of p))
-                            :let  [check (checker b const (params p))]
+                            :let  [check (checker b const (params p) (stated-size (ctypes p)))]
                             :when check]
                         check))
-        ins      (by-kind :in)
-        in-args  (distinct (map arg-of ins))
+        in-args  (distinct (map arg-of (by-kind :in)))
         outs     (by-kind :out)
-        new      (first (by-kind :new))
+        news     (by-kind :new)
+        lengths  (into {} (map (fn [p] [(:length-out (params p)) p])) (by-kind :length-out))
         length   (fn [env p] (second (part const (params p) (input-length (env (arg-of p))))))
         number   (fn [env p]
                    (let [r (params p)]
@@ -320,17 +396,24 @@
                        :size-of   (get-in b [:sizes (:new (params (:size-of r)))])
                        :int       (env (:int r))
                        :value     (const (:value r))
-                       :enum      (get-in b [:api :enums (ctypes p) (:enum r)]))))]
+                       :enum      (get-in b [:api :enums (ctypes p) (:enum r)]))))
+        capacity (fn [env p]
+                   (let [{:keys [out plus minus]} (params p)]
+                     (+ (cond (= :header out) (stated-size (ctypes p))
+                              (symbol? out)   (number env out)
+                              :else           (const out))
+                        (or (const plus) 0)
+                        (- (or (const minus) 0)))))]
     (fn [env]
       (run! #(% env) checks)
-      (let [memory (when new (guarded b (:new (params new))))]
+      (let [memory (volatile! {})]
         (try
+          (doseq [p news] (vswap! memory assoc p (guarded b (:new (params p)))))
           (call-with-scratch
            (fn [alloc]
-             (let [out-size (into {} (map (fn [p] (let [n (:out (params p))]
-                                                    [p (if (symbol? n) (number env n) (const n))])))
-                                  outs)
-                   out-ptr  (update-vals out-size alloc)
+             (let [out-size (into {} (map (juxt identity #(capacity env %))) outs)
+                   out-ptr  (merge (update-vals out-size alloc)
+                                   (into {} (map (fn [p] [p (alloc 8)])) (vals lengths)))
                    result   (lend-all
                              b alloc (map (juxt identity env) in-args)
                              (fn [in-ptr]
@@ -338,21 +421,31 @@
                                       (for [p names :let [r (params p)]]
                                         (case (rule-kind r)
                                           :use (live-ptr b (env (:arg r)) (:use r))
-                                          :new (.-ptr ^Native memory)
-                                          :out (out-ptr p)
-                                          :null-if-zero ffi/null
+                                          :new (.-ptr ^Native (@memory p))
+                                          (:out :length-out) (out-ptr p)
+                                          (:null :null-if-zero) ffi/null
                                           :in  (let [[off n] (part const r (input-length (env (:in r))))]
-                                                 (if (zero? n) ffi/null (ffi/slice (in-ptr (:in r)) off n)))
+                                                 (cond (pos? n)     (ffi/slice (in-ptr (:in r)) off n)
+                                                       (non-null p) (alloc 1)
+                                                       :else        ffi/null))
                                           (number env p))))))
-                   read     #(read-out (out-ptr %) (out-size %))]
-               (when (and rc (not= (:ok rc) result))
-                 (fail b (:error rc) (str c " refused its input")))
-               (cond (nil? returns)    nil
-                     (= returns new)   memory
-                     (symbol? returns) (read returns)
-                     :else             (concat-bytes (map read (rest returns)))))))
+                   read     (fn [p]
+                              (let [n (if-let [l (lengths p)]
+                                        (first (ffi/read-array (out-ptr l) :long 1))
+                                        (out-size p))]
+                                (when-not (<= 0 n (out-size p))
+                                  (fail b :bad-length (str c " says it wrote more than there is room for")))
+                                (read-out (out-ptr p) n)))
+                   value    (fn value [r]
+                              (cond (symbol? r) (or (@memory r) (read r))
+                                    (vector? r) (concat-bytes (map read (rest r)))
+                                    (map? r)    (update-vals r value)
+                                    :else       r))]
+               (cond (or (nil? rc) (= (:ok rc) result)) (value returns)
+                     (contains? rc :otherwise)          (:otherwise rc)
+                     :else (fail b (:error rc) (str c " refused its input"))))))
           (catch Throwable t
-            (destroy! b memory)
+            (run! #(destroy! b %) (vals @memory))
             (throw t)))))))
 
 (defn operation

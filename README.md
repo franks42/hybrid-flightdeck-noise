@@ -64,6 +64,8 @@ make test-clj                       # vectors, scenarios, FFI guards, and live r
 | `src/clj/hfn/bindgen.clj` | the engine that checks that data and generates the binding from it |
 | `src/flightdeck_sizes.c` | struct sizes for that binding |
 | `tests/clj/` | the port's tests |
+| `tests/clj/hfn/sodium.rules.edn`, `sodium_test.clj` | a trial of the engine on a few libsodium functions |
+| `tests/sodium_driver.c` | the native C reference for that trial |
 | `tests/flightdeck_driver.c` | FlightDeck called natively from C: what the binding is compared with |
 | `DESIGN.md` | the specification, and what is authenticated when |
 | `NOTES.md` | the discussion this came out of, with sources |

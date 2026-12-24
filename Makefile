@@ -55,11 +55,15 @@ test: build/demo build/vectors
 	./build/vectors | diff -u vectors/vectors.json - && echo "vectors match"
 
 # FlightDeck called natively from C: what the Clojure bindings are compared with.
-build/flightdeck_driver: tests/flightdeck_driver.c $(FD_LIB) | build
+build/flightdeck_driver: tests/flightdeck_driver.c tests/driver.h $(FD_LIB) | build
 	$(CC) $(CFLAGS) $(WARNINGS) -I$(FLIGHTDECK)/src tests/flightdeck_driver.c $(FD_LIB) -o $@
 
+# The same for the few libsodium functions of the second binding.
+build/sodium_driver: tests/sodium_driver.c tests/driver.h | build
+	$(CC) $(CFLAGS) $(WARNINGS) $(SODIUM_CFLAGS) tests/sodium_driver.c $(SODIUM_LIBS) -o $@
+
 # The Clojure port, on Babashka and on the JVM (JDK 25+), tested against the C code.
-test-clj-deps: flightdeck-shared shared build/flightdeck_driver
+test-clj-deps: flightdeck-shared shared build/flightdeck_driver build/sodium_driver
 
 test-clj: test-clj-deps
 	bb check:api
