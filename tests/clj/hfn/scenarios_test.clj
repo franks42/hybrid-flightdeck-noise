@@ -1,6 +1,7 @@
 (ns hfn.scenarios-test
   "The experiments of demo/demo.c, with real randomness."
   (:require [clojure.test :refer [deftest is testing]]
+            [hfn.bindgen :as bindgen]
             [hfn.core :as hfn]
             [hfn.flightdeck :as fd]
             [hfn.test-util :refer [error-type flip hex text utf8]]
@@ -108,3 +109,50 @@
     (is (= ::na/call-failed (error-type #(hfn/read-message2! a (byte-array 2400)))))
     (is (na/secret-destroyed? e))
     (is (not (na/secret-destroyed? (:sk alice))) "the static key is the caller's")))
+
+;; ---- two calls at once ----
+
+(defn- during-step
+  "Call (step) and, in another thread while its KEM runs, (f)."
+  [step f]
+  (let [encapsulate @#'hfn/encapsulate]
+    (with-redefs [hfn/encapsulate (fn [pk] @(future (f)) (encapsulate pk))]
+      (step))))
+
+(deftest a-second-call-does-not-disturb-the-first
+  (let [a (initiator alice bob), b (responder bob alice), seen (atom nil)
+        m1 (during-step #(hfn/write-message1! a p1)
+                        #(reset! seen (mapv error-type [(fn [] (hfn/write-message1! a p1)) (fn [] (hfn/read-message2! a p1))
+                                                        (fn [] (hfn/split! a)) (fn [] (hfn/handshake-hash a))])))]
+    (is (= (repeat 4 ::hfn/in-use) @seen))
+    (is (= (hex p1) (hex (hfn/read-message1! b m1))))
+    (is (= (hex p2) (hex (hfn/read-message2! a (hfn/write-message2! b p2)))) "the handshake goes on")
+    (run! hfn/session-wipe! [(hfn/split! a) (hfn/split! b)])))
+
+(deftest wiping-during-a-step
+  (let [counts (atom {}), e-sk (atom nil)
+        count! (fn [k f] (fn [& args] (swap! counts update k (fnil inc 0)) (apply f args)))
+        new-key @#'hfn/ephemeral-key]
+    (with-redefs [bindgen/-malloc     (count! :malloc @#'bindgen/-malloc)
+                  bindgen/-free       (count! :free @#'bindgen/-free)
+                  bindgen/-calloc     (count! :calloc @#'bindgen/-calloc)
+                  bindgen/-plain-free (count! :plain-free @#'bindgen/-plain-free)
+                  hfn/ephemeral-key   #(reset! e-sk (new-key))]
+      (let [a (initiator alice bob)]
+        (is (= ::hfn/out-of-order (error-type (fn [] (during-step #(hfn/write-message1! a p1) #(hfn/wipe! a))))))
+        (is (= ::hfn/out-of-order (error-type #(hfn/handshake-hash a))) "it stays wiped")
+        (is (not= :no-throw (error-type #(na/xwing-public-key @e-sk))) "the ephemeral key is gone")))
+    (is (pos? (:malloc @counts)))
+    (is (= ((juxt :malloc :calloc) @counts) ((juxt :free :plain-free) @counts)) "nothing leaks")))
+
+(deftest many-threads-one-step
+  (dotimes [_ 20]
+    (let [a       (initiator alice bob), b (responder bob alice)
+          go      (promise)
+          results (doall (repeatedly 4 #(future @go (try (hfn/write-message1! a p1)
+                                                         (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))))
+          _       (deliver go true)
+          sent    (filter bytes? (map deref results))]
+      (is (= 1 (count sent)) "one message at most")
+      (is (= (hex p1) (hex (hfn/read-message1! b (first sent)))))
+      (run! hfn/wipe! [a b]))))

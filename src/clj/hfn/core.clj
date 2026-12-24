@@ -78,8 +78,7 @@
     (fd/transcript-squeeze! copy (:hash trailers) 32)))
 
 (defn- wipe-symmetric! [sym]
-  (let [{:keys [transcript keys]} @sym]
-    (reset! sym nil)
+  (let [[{:keys [transcript keys]} _] (reset-vals! sym nil)]
     (fd/destroy! transcript)
     (fd/destroy! keys)))
 
@@ -168,26 +167,50 @@
     (atom {:role role :step :start :sym sym
            :sk sk :peer-pk (aclone ^bytes peer-pk)})))
 
+(defn- destroy-keys! [{:keys [sym e-sk]}]
+  (when sym (wipe-symmetric! sym))
+  (when e-sk (na/secret-destroy! e-sk)))
+
 (defn wipe!
-  "Destroy the handshake's keys. Every later call on it fails."
+  "Destroy the handshake's keys. Every later call on it fails. If a step is
+   running in another thread, that step fails and destroys them."
   [hs]
-  (let [{:keys [sym e-sk]} @hs]
-    (reset! hs {:step :wiped})
-    (when sym (wipe-symmetric! sym))
-    (when e-sk (na/secret-destroy! e-sk)))
+  (let [running? (comp #{:busy :wiping} :step)
+        [old _]  (swap-vals! hs #(if (running? %) (assoc % :step :wiping) {:step :wiped}))]
+    (when-not (running? old) (destroy-keys! old)))
   nil)
+
+(defn- start-step!
+  "Make the handshake :busy if (turn? state), so that no other call can use it.
+   Returns the state before that, or throws."
+  [hs turn? what]
+  (let [ready?  #(and (not (#{:busy :wiping :wiped} (:step %))) (turn? %))
+        [old _] (swap-vals! hs #(if (ready? %) (assoc % :step :busy) %))]
+    (cond (ready? old)          old
+          (= :busy (:step old)) (fail ::in-use "another call is using this handshake")
+          :else                 (fail ::out-of-order what))))
+
+(defn- end-wiped!
+  "Wipe the handshake from within its running step."
+  [hs]
+  (destroy-keys! (first (reset-vals! hs {:step :wiped}))))
 
 (defn- step!
   "Run (f state) if it is `role`'s turn at step `from`, then move to step `to`.
-   Any failure wipes the handshake."
+   Any failure wipes the handshake, except ::in-use: that is the fault of the
+   second call, not of the one that is running."
   [hs role from to f]
-  (try
-    (when-not (= [role from] ((juxt :role :step) @hs))
-      (fail ::out-of-order (str "not the " (name role) "'s turn at step " (name from))))
-    (let [result (f @hs)]
-      (swap! hs assoc :step to)
-      result)
-    (catch Throwable t (wipe! hs) (throw t))))
+  (let [state (try (start-step! hs #(= [role from] ((juxt :role :step) %))
+                                (str "not the " (name role) "'s turn at step " (name from)))
+                   (catch clojure.lang.ExceptionInfo e
+                     (when (= ::out-of-order (:type (ex-data e))) (wipe! hs))
+                     (throw e)))]
+    (try
+      (let [result  (f state)
+            [old _] (swap-vals! hs #(if (= :busy (:step %)) (assoc % :step to) %))]
+        (when-not (= :busy (:step old)) (fail ::out-of-order "the handshake was wiped during this step"))
+        result)
+      (catch Throwable t (end-wiped! hs) (throw t)))))
 
 (defn- check-message [msg overhead]
   (when-not (bytes? msg) (fail ::bad-input "a message must be a byte array"))
@@ -270,9 +293,11 @@
 (defn handshake-hash
   "The current handshake hash h, 32 bytes."
   [hs]
-  (if-let [sym (:sym @hs)]
-    (get-hash sym)
-    (fail ::out-of-order "the handshake was wiped")))
+  (let [{:keys [step sym]} @hs]
+    (case step
+      (:wiping :wiped) (fail ::out-of-order "the handshake was wiped")
+      :busy  (fail ::in-use "another call is using this handshake")
+      (get-hash sym))))
 
 ;; ---------------------------------------------------------------------------
 ;; Transport: one Deck-BO session per direction
@@ -289,8 +314,7 @@
   "After message 2: the transport session {:send :recv :h}. Wipes the handshake.
    Release the session with session-wipe!."
   [hs]
-  (let [{:keys [role step sym]} @hs]
-    (when-not (= step :done) (fail ::out-of-order "the handshake isn't finished"))
+  (let [{:keys [role sym]} (start-step! hs #(= :done (:step %)) "the handshake isn't finished")]
     (try
       (with-native [keys (with-native [deck (fd/deck (:ck @sym))]
                            (fd/duplex-key! deck nil (:split trailers)))]
@@ -300,7 +324,7 @@
               send-bo     (transport-key-session send h)]
           (try {:send send-bo :recv (transport-key-session recv h) :h h}
                (catch Throwable t (fd/destroy! send-bo) (throw t)))))
-      (finally (wipe! hs)))))
+      (finally (end-wiped! hs)))))
 
 (defn session-encrypt!
   "Encrypt the next transport message: ciphertext, then a 32-byte tag."
