@@ -13,7 +13,10 @@
 
 (defn- resource [path] (edn/read-string (slurp (io/resource path))))
 (def ^:private api (resource "hfn/flightdeck.api.edn"))
-(def ^:private rules (resource "hfn/flightdeck.rules.edn"))
+(def ^:private raw-rules (resource "hfn/flightdeck.rules.edn"))
+(def ^:private rules
+  "With the constants that the library gives filled in."
+  (assoc raw-rules :constants (:constants @#'fd/b)))
 
 (defn- rule-problems [path f & args]
   (bindgen/problems api (apply update-in rules (into [:operations] path) f args)))
@@ -44,6 +47,19 @@
            ["a part without a minimum"        '[decrypt! :params c] dissoc :too-short]
            ["an unknown function"             '[deck :c] (constantly 'flightdeck_nope)]]]
     (is (seq (apply rule-problems path f args)) what)))
+
+(deftest constants-from-the-library
+  (let [with-key-max #(assoc-in raw-rules [:constants :key-max] %)
+        key-max      (fn [variant]
+                       (get-in (bindgen/binding-from @#'fd/lib api (with-key-max {:c 'flightdeck_key_len_max :args [variant]}))
+                               [:constants :key-max]))]
+    (is (= [160 128] (map key-max '[FLIGHTDECK_TURBOSHAKE128 FLIGHTDECK_TURBOSHAKE256])))
+    (doseq [[what c] '[["a missing argument"       {:c flightdeck_key_len_max}]
+                       ["an unknown enum constant" {:c flightdeck_key_len_max :args [NOPE]}]
+                       ["one argument too many"    {:c flightdeck_key_len_max :args [FLIGHTDECK_SHAKE128 FLIGHTDECK_SHAKE128]}]
+                       ["not a number"             {:c flightdeck_init :args []}]
+                       ["an unknown function"      {:c nope}]]]
+      (is (= ::bindgen/bad-rules (error-type #(bindgen/binding-from @#'fd/lib api (with-key-max c)))) what))))
 
 (deftest a-changed-header-is-noticed
   (doseq [[what path f & args]

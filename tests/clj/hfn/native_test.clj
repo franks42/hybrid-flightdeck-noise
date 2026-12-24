@@ -68,10 +68,8 @@
 
 ;; ---- the limits in the rules are the ones at which C aborts ----
 
-(def ^:private rules
-  (edn/read-string (slurp (io/resource "hfn/flightdeck.rules.edn"))))
+(defn- rule [op param] (get-in @#'fd/b [:operations op :params param]))
 
-(defn- rule [op param] (get-in rules [:operations op :params param]))
 (defn- c-accepts?
   "Does C run the command, rather than abort()? A sanitizer's report can end
    the driver with the same exit code, but unlike abort() it prints something."
@@ -89,7 +87,7 @@
              (map #(c-accepts? "absorb" (byte-array 1) %) [(dec lo) lo hi (inc hi)])) op)))
   (testing "key lengths"
     (doseq [[op command] {'deck #(vector "deck" %), 'bo #(vector "bo" % 32)}
-            :let [most (:max (rule op 'key))]]
+            :let [most (get-in @#'fd/b [:constants (:max (rule op 'key))])]]
       (is (= [true false] (map #(apply c-accepts? (command (byte-array %))) [most (inc most)])) op)))
   (testing "the binding draws the same lines"
     (with-destroy (fd/deck nil)

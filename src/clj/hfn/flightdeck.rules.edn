@@ -13,9 +13,11 @@
 ;;   {:null-if-zero p}         NULL, allowed because length p is the constant 0
 ;;   {:int x :range [lo hi]}   an integer argument
 ;;   {:value n}, {:enum E}     a constant
+;; A number can also be a keyword from :constants, where {:c f :args [E]} asks the library.
 ;; :rc says which return code means success. Outputs are never read after any other.
 {:error-ns  hfn.flightdeck
- :constants {:tag-bytes 32} ; twice the security level, so tags also commit
+ :constants {:tag-bytes 32 ; twice the security level, so tags also commit
+             :key-max   {:c flightdeck_key_len_max :args [FLIGHTDECK_TURBOSHAKE128]}}
 
  ;; Memory that holds key material. A structure is copied to clone it.
  :memory
@@ -29,7 +31,7 @@
    :c flightdeck_init, :args [k]
    :params {deck    {:new :deck}
             variant {:enum FLIGHTDECK_TURBOSHAKE128}
-            key     {:in k :max 160} ; flightdeck_key_len_max(); C aborts above it
+            key     {:in k :max :key-max} ; C aborts above it
             key_len {:length-of key}}
    :returns deck}
 
@@ -80,7 +82,7 @@
    :params {bo      {:new :bo}
             variant {:enum FLIGHTDECK_TURBOSHAKE128}
             tag_len {:value :tag-bytes} ; not 0: C aborts
-            key     {:in k :max 160}
+            key     {:in k :max :key-max}
             key_len {:length-of key}}
    :returns bo}
 

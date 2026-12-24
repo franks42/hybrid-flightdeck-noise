@@ -58,6 +58,8 @@ byte on Babashka, and preferably on JVM Clojure too.
   `:in-use`; keys can be read by several calls at once. This also closes the gap between
   checking a stream's phase and using it. Loading is refused where `size_t` isn't 8 bytes.
   Not covered: `hfn.core`'s handshake object, which is still for one thread at a time.
+- Work item 3: the key limit now comes from `flightdeck_key_len_max(FLIGHTDECK_TURBOSHAKE128)`,
+  asked at load. For that, the engine learned to pass enum constants to such functions.
 - Work item 5: `.github/workflows/ci.yml` is written, but hasn't run yet.
 
 ## Open questions

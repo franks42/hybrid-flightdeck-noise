@@ -301,12 +301,18 @@
           (when-let [unused (seq (remove (set (returned-params returns)) new))]
             [(str "new memory that isn't returned would leak: " (str/join ", " unused))])))))))
 
-(defn- constant-problems [{:keys [functions]} {:keys [constants]}]
+(defn- constant-problems
+  "A constant is a number, or {:c f}: what the C function f returns. f may take
+   enum constants: {:c f :args [E]}."
+  [{:keys [functions enums]} {:keys [constants]}]
   (for [[k v] constants
         :when (not (or (nat-int? v)
                        (let [f (get functions (:c v))]
-                         (and (= [] (:params f)) (#{:size_t :unsigned-char} (:returns f))))))]
-    (str "constant " k ": needs a number, or a C function of the header without parameters that returns one")))
+                         (and (#{:size_t :unsigned-char} (:returns f))
+                              (= (count (:params f)) (count (:args v)))
+                              (every? (fn [[[_ t] e]] (contains? (get enums t) e))
+                                      (map vector (:params f) (:args v)))))))]
+    (str "constant " k ": needs a number, or a C function of the header that returns one, with enum constants as :args")))
 
 (defn- phase-problems
   "Phases that no sequence of operations can reach."
@@ -371,7 +377,10 @@
         size-of (fn [f] ((ffi/cfn lib (str f) [] (ffi-types (get-in api [:functions f :returns] :size_t)))))
         _       (check (platform-problems ffi/sizeof))
         _       (check (constant-problems api rules))
-        rules   (update rules :constants update-vals #(if (map? %) (size-of (:c %)) %))]
+        enum    (fn [c] (map (fn [[_ t] e] (get-in api [:enums t e]))
+                             (get-in api [:functions (:c c) :params]) (:args c)))
+        rules   (update rules :constants update-vals
+                        #(if (map? %) (apply (c-function lib api (:c %)) (enum %)) %))]
     (check (problems api rules))
     (assoc rules
            :api api
