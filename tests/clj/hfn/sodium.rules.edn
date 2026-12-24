@@ -17,6 +17,7 @@
 ;;   {:phase :kind}                   as an operation: tells the phase
 ;; C may well accept a call at the wrong time, and return garbage.
 {:error-ns hfn.sodium
+ :stack-bytes 65536 ; X-Wing: ML-KEM needs close to 16 KB, see nacljc
 
  :constants
  {:sha256       {:c crypto_hash_sha256_bytes}

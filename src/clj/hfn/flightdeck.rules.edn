@@ -15,7 +15,10 @@
 ;;   {:value n}, {:enum E}     a constant
 ;; A number can also be a keyword from :constants, where {:c f :args [E]} asks the library.
 ;; :rc says which return code means success. Outputs are never read after any other.
+;; C copies what it works on into its stack frames. :stack-bytes of stack are wiped after
+;; every call, except those that use only :public memory.
 {:error-ns  hfn.flightdeck
+ :stack-bytes 32768 ; measured: up to 12 KB, on the neon and portable backends
  :constants {:tag-bytes 32 ; twice the security level, so tags also commit
              :key-max   {:c flightdeck_key_len_max :args [FLIGHTDECK_TURBOSHAKE128]}}
 

@@ -35,6 +35,7 @@
 ;; Plain memory, for structures that hold only public data
 (ffi/defcfn ^:private -calloc "calloc" [:size_t :size_t] :pointer)
 (ffi/defcfn ^:private -plain-free "free" [:pointer] :void)
+(ffi/defcfn ^:private -stackzero {:library sodium} "sodium_stackzero" [:size_t] :void)
 (ffi/defcfn ^:private -memzero {:library sodium} "sodium_memzero" [:pointer :size_t] :void)
 
 ;; ---------------------------------------------------------------------------
@@ -322,6 +323,19 @@
           (when-let [unused (seq (remove (set (returned-params returns)) new))]
             [(str "new memory that isn't returned would leak: " (str/join ", " unused))])))))))
 
+(defn- public-only?
+  "Does the operation use nothing but public memory?"
+  [{:keys [memory]} {:keys [params]}]
+  (let [kinds (keep #(or (:use %) (:new %)) (vals params))]
+    (and (seq kinds) (every? #(get-in memory [% :public]) kinds))))
+
+(defn- stack-problems
+  "C leaves copies of what it works on in its stack frames."
+  [{:keys [stack-bytes operations] :as rules}]
+  (when (and (some #(and (:c %) (not (public-only? rules %))) (vals operations))
+             (not (and (int? stack-bytes) (<= 1 stack-bytes 262144))))
+    [":stack-bytes must say how much stack C may use, 1 to 262144: it is wiped after calls that can see secrets"]))
+
 (defn- constant-problems
   "A constant is a number, or {:c f}: what the C function f returns. f may take
    enum constants: {:c f :args [E]}."
@@ -358,6 +372,7 @@
    nothing. Constants that C functions give must have been resolved."
   [api rules]
   (seq (or (seq (constant-problems api rules))
+           (stack-problems rules)
            (seq (mapcat #(operation-problems {:api api :rules rules} %) (:operations rules)))
            (phase-problems rules))))
 
@@ -500,13 +515,20 @@
     (doseq [a arrays] (.write out ^bytes a 0 (count a)))
     (.toByteArray out)))
 
-(defn- call-operation [b {:keys [c args params returns rc]}]
+(defn- wiping-the-stack
+  "The C function f, with its stack frames wiped after each call."
+  [n f]
+  (fn [& args]
+    (try (apply f args) (finally (-stackzero n)))))
+
+(defn- call-operation [b {:keys [c args params returns rc] :as op}]
   (let [const    #(constant b %)
         f        (get-in b [:api :functions c])
         names    (map first (:params f))
         ctypes   (into {} (:params f))
         non-null (set (:non-null f))
-        call     (get-in b [:c-functions c])
+        call     (cond->> (get-in b [:c-functions c])
+                   (not (public-only? b op)) (wiping-the-stack (:stack-bytes b)))
         by-kind  (fn [k] (filterv #(= k (rule-kind (params %))) names))
         arg-of   (fn [p] (let [r (params p)] (or (:arg r) (:in r) (:int r) (:choice r))))
         ;; arguments are checked in the order in which they are given

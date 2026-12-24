@@ -47,7 +47,11 @@ byte on Babashka, and preferably on JVM Clojure too.
   refuses rules with missing or unreachable phases. Streams work in both directions with native C.
   C itself accepts these calls out of order. Where it doesn't, `flightdeck_squeeze`, the rule
   and C agree. Not covered: rules that involve two structures.
-- To try next in the engine: wiping the stack.
+- The stack is wiped after every C call, except those that use only `:public` memory: 32 KB for
+  FlightDeck, which uses up to 12 KB (measured on neon, neon-sha3 and portable), 64 KB for the
+  libsodium trial. Rules without `:stack-bytes` don't load. No measurable cost. It is hygiene, not
+  a fix: a search of the stack right after calls found no key or plaintext that C had left there,
+  wiped or not. It can't reach registers, or copies that the JVM makes.
 - Work item 1 of the review done: no production code accepts a test seed. C has the hook only
   with `-DHFN_TEST_VECTORS` (`build/vectors`, and `libhfn_vectors` for `make test-ffi`); the
   normal `libhfn`, which the interop tests use, doesn't contain it. In Clojure the vector
@@ -88,6 +92,8 @@ None right now.
 - 2026-12-23: `hfn.bindgen` is to become its own library, but not yet (Frank) — it deserves one once we have kicked the tires some more. Until then it stays here. nacljc keeps its hand-written wrappers, which do more.
 - 2026-12-23: The review's work items are done in the order 1, 5, 4, 3, 2 (Frank) — the seed is the only security problem, CI then checks what follows, and thread safety changes every call, so it comes before a third library.
 - 2026-12-23: No SQLite trial for the engine (Frank) — nothing here needs a database. The engine is extended when there is a real library to bind.
+
+- 2026-12-23: X-Wing stays, no swap to ML-KEM-768 + X448 (Frank) — fine for a POC, and none of the C libraries here has X448. (Java's own crypto does, on Babashka too, should that change.)
 
 ## Review and suggested work items (Claude, December 23, 2026)
 

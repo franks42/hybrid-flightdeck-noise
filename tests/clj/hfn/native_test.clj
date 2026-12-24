@@ -102,6 +102,7 @@
   "The one order that C checks itself: \"nothing can be squeezed before the first
    duplex call\". The port doesn't squeeze, so this is only a trial."
   '{:error-ns squeeze
+    :stack-bytes 32768
     :memory {:deck {:struct :flightdeck :size-fn hfn_sizeof_flightdeck :phases #{:keyed :ready}}}
     :operations
     {deck     {:c flightdeck_init, :args [k]

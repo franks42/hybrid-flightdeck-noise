@@ -52,6 +52,20 @@
     (is (seq (apply rule-problems path f args)) what))
   (is (seq (bindgen/problems api (assoc-in rules [:memory :key :public] true))) "a key can't be public"))
 
+(deftest the-stack-is-wiped
+  (testing "the rules must say how much"
+    (is (seq (bindgen/problems api (dissoc rules :stack-bytes))))
+    (is (seq (bindgen/problems api (assoc rules :stack-bytes 0)))))
+  (let [wiped (atom []), wipe @#'bindgen/-stackzero
+        after (fn [f] (reset! wiped []) (f) @wiped)]
+    (with-redefs [bindgen/-stackzero (fn [n] (swap! wiped conj n) (wipe n))]
+      (let [d (fd/deck nil), t (fd/transcript), b (fd/bo nil), in (byte-array 40)]
+        (is (= [32768] (after #(fd/absorb! d in 1))) "after a call")
+        (is (= [32768] (after #(error-type (fn [] (fd/decrypt! b in nil))))) "and one that C refuses")
+        (is (= [] (after #(error-type (fn [] (fd/absorb! d in 0))))) "not when C wasn't called")
+        (is (= [] (after #(fd/transcript-absorb! t in 1))) "nor for public data")
+        (run! fd/destroy! [d t b])))))
+
 (deftest constants-from-the-library
   (let [with-key-max #(assoc-in raw-rules [:constants :key-max] %)
         key-max      (fn [variant]
