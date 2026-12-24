@@ -13,6 +13,41 @@ rebuilt on two of Frank Denis's libraries:
 > ideas. It's *Noise-pattern-inspired*, not Noise-compatible: it won't interoperate with
 > Noise or noise-hybrid. [DESIGN.md](DESIGN.md) lists the open questions.
 
+## Conclusion
+
+**It works:** two parties who know each other's public keys get an encrypted exchange,
+authenticated in both directions and designed to resist quantum attacks. That it's _secure_
+has not been shown: nobody has proven or independently reviewed this design.
+
+- **X-Wing is the hybrid.** It combines ML-KEM-768 (post-quantum) with X25519 (classical), and is
+  designed to hold as long as either one does.
+- **Authentication uses no signatures.** Each side proves who it is by decrypting something that
+  only its own secret key can open.
+- **Two implementations agree.** The C and Clojure versions complete live handshakes with each
+  other and match the same test vectors, on macOS and Linux.
+- **The attacks we tried behave as predicted.** Tampering is rejected, and a replayed or forged
+  handshake can't be finished.
+- **It's practical.** About 1 ms of computation for both sides together on an Apple silicon Mac,
+  and two handshake messages of about 2.3 KB each, plus their payloads.
+
+| stage                                               | encrypted | sender proven                      |
+|-----------------------------------------------------|-----------|------------------------------------|
+| message 1, initiator to responder                   | yes       | **no**: can be replayed or forged  |
+| message 2, responder to initiator                   | yes       | yes, the responder                 |
+| first transport message from the initiator, and on  | yes       | yes, both sides                    |
+
+So the responder must not act on message 1's payload until the initiator's first transport
+message decrypts. Message 1 also lacks forward secrecy: if the responder's long-term key leaks
+later, a recorded message 1 can be read.
+
+What this doesn't show:
+
+- **The security of the design.** The handshake pattern is from a draft, and putting FlightDeck in
+  place of Noise's hash and cipher is home-made. Trusting it would take a formal model, in a tool
+  such as ProVerif or Tamarin, and review by cryptographers.
+- **Flaws that both versions share.** They follow the same design and use the same C libraries, so
+  their agreement can't reveal a mistake in either.
+
 ## Build and run
 
 ```sh
