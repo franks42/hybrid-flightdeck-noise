@@ -90,18 +90,19 @@
                    "flightdeck.h" "flightdeck.rules.edn")})
 
 (defn- sodium
-  "Of libsodium's 700 or so functions, only those that the rules use."
-  []
+  "Of libsodium's 700 or so functions, only those that the rules in
+   path.rules.edn use."
+  [path]
   (let [cflags (str/trim (:out (sh/sh "pkg-config" "--cflags" "libsodium")))
-        rules  (edn/read-string (slurp "tests/clj/hfn/sodium.rules.edn"))
+        rules  (edn/read-string (slurp (str path ".rules.edn")))
         used   (into #{} (map str) (keep :c (concat (vals (:operations rules)) (filter map? (vals (:constants rules))))))]
-    {:target "tests/clj/hfn/sodium.api.edn"
-     :text   (render (describe (str (subs cflags 2) "/sodium.h") [cflags] used) "sodium.h" "sodium.rules.edn")}))
+    {:target (str path ".api.edn")
+     :text   (render (describe (str (subs cflags 2) "/sodium.h") [cflags] used) "sodium.h" (str (last (str/split path #"/")) ".rules.edn"))}))
 
 (defn -main
   "Write the API files, or with \"check\" only compare them with the headers."
   [& [mode]]
-  (doseq [{:keys [target text]} [(flightdeck) (sodium)]]
+  (doseq [{:keys [target text]} [(flightdeck) (sodium "tests/clj/hfn/sodium") (sodium "experiments/xwing/hfn/xwing_rebuild")]]
     (cond
       (not= mode "check")     (do (spit target text) (println "wrote" target))
       (= text (slurp target)) (println target "matches the header")

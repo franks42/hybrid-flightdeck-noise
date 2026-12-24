@@ -1,0 +1,20 @@
+;; GENERATED from sodium.h by `bb gen:api`. Don't edit: see xwing_rebuild.rules.edn.
+{:enums
+ {}
+ :functions
+ {crypto_hash_sha3256 {:returns :int, :params [[out [:pointer :unsigned-char]] [in [:pointer :unsigned-char :const]] [inlen :unsigned-long-long]], :non-null [out]}
+  crypto_hash_sha3256_bytes {:returns :size_t, :params []}
+  crypto_hash_sha3256_final {:returns :int, :params [[state [:pointer :crypto_hash_sha3256_state]] [out [:pointer :unsigned-char]]], :non-null [state out]}
+  crypto_hash_sha3256_init {:returns :int, :params [[state [:pointer :crypto_hash_sha3256_state]]], :non-null [state]}
+  crypto_hash_sha3256_update {:returns :int, :params [[state [:pointer :crypto_hash_sha3256_state]] [in [:pointer :unsigned-char :const]] [inlen :unsigned-long-long]], :non-null [state]}
+  crypto_kem_mlkem768_ciphertextbytes {:returns :size_t, :params []}
+  crypto_kem_mlkem768_dec {:returns :int, :params [[ss [:pointer :unsigned-char 32]] [ct [:pointer :unsigned-char :const 1088]] [sk [:pointer :unsigned-char :const 2400]]], :non-null [ss ct sk]}
+  crypto_kem_mlkem768_enc_deterministic {:returns :int, :params [[ct [:pointer :unsigned-char 1088]] [ss [:pointer :unsigned-char 32]] [pk [:pointer :unsigned-char :const 1184]] [seed [:pointer :unsigned-char :const 32]]], :non-null [ct ss pk seed]}
+  crypto_kem_mlkem768_publickeybytes {:returns :size_t, :params []}
+  crypto_kem_mlkem768_secretkeybytes {:returns :size_t, :params []}
+  crypto_kem_mlkem768_seed_keypair {:returns :int, :params [[pk [:pointer :unsigned-char 1184]] [sk [:pointer :unsigned-char 2400]] [seed [:pointer :unsigned-char :const 64]]], :non-null [pk sk seed]}
+  crypto_scalarmult_curve25519 {:returns :int, :params [[q [:pointer :unsigned-char]] [n [:pointer :unsigned-char :const]] [p [:pointer :unsigned-char :const]]], :non-null [q n p]}
+  crypto_scalarmult_curve25519_base {:returns :int, :params [[q [:pointer :unsigned-char]] [n [:pointer :unsigned-char :const]]], :non-null [q n]}
+  crypto_scalarmult_curve25519_bytes {:returns :size_t, :params []}
+  crypto_scalarmult_curve25519_scalarbytes {:returns :size_t, :params []}
+  crypto_xof_shake256 {:returns :int, :params [[out [:pointer :unsigned-char]] [outlen :size_t] [in [:pointer :unsigned-char :const]] [inlen :unsigned-long-long]], :non-null [out]}}}

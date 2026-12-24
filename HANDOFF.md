@@ -74,6 +74,7 @@ byte on Babashka, and preferably on JVM Clojure too.
   run. Not in CI: `make test-asan-sodium`, and the AVX-512 backend unless the runner has it.
 - Socket demo done: `bb demo`, two processes and an attacker on 127.0.0.1. It checks that Bob
   pays 2 orders, where acting on message 1 would have paid 5. Part of `make test-clj`, so of CI.
+- X-Wing rebuilt from ML-KEM-768 and X25519, as an experiment in `experiments/xwing/`: byte for byte the same as libsodium's, and the handshake runs on it. What it taught is in `xwing-rebuild.md`.
 
 ## Open questions
 

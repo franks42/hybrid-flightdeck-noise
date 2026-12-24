@@ -1,0 +1,117 @@
+;; The parts of X-Wing, as libsodium has them. The format is described in
+;; hfn/flightdeck.rules.edn and hfn/sodium.rules.edn.
+{:error-ns hfn.xwing-rebuild
+ :stack-bytes 65536 ; as for libsodium's X-Wing, which runs the same ML-KEM code
+
+ :constants
+ {:x25519-bytes {:c crypto_scalarmult_curve25519_bytes}
+  :x25519-key   {:c crypto_scalarmult_curve25519_scalarbytes}
+  :mlkem-pk     {:c crypto_kem_mlkem768_publickeybytes}
+  :mlkem-sk     {:c crypto_kem_mlkem768_secretkeybytes}
+  :mlkem-ct     {:c crypto_kem_mlkem768_ciphertextbytes}
+  :sha3-256     {:c crypto_hash_sha3256_bytes}}
+
+ :memory
+ {;; What the seed expands to: the ML-KEM seed, then the X25519 secret key
+  :expanded {:bytes 96 :views {:mlkem-seed [[0 64]] :x25519-sk [[64 32]]}}
+  :mlkem-sk {:bytes :mlkem-sk :input true}
+  :secret   {:bytes 32 :input true}
+  :hasher   {:struct :crypto_hash_sha3256_state :size-fn crypto_hash_sha3256_statebytes
+             :phases #{:open :finished}}}
+
+ :operations
+ {expand
+  {:doc "SHAKE256 of a 32-byte X-Wing seed: 96 bytes in guarded memory."
+   :c crypto_xof_shake256, :args [seed]
+   :params {out    {:new :expanded}
+            outlen {:size-of out}
+            in     {:in seed :bytes 32}
+            inlen  {:length-of in}}
+   :rc {:ok 0 :error :call-failed}
+   :returns out}
+
+  expanded-parts
+  {:doc "[ML-KEM seed, X25519 secret key], as views: only the whole is destroyed."
+   :views :expanded, :args [x]}
+
+  mlkem-keypair
+  {:doc "The ML-KEM-768 key pair of a 64-byte seed."
+   :c crypto_kem_mlkem768_seed_keypair, :args [seed]
+   :params {pk   {:out :header}
+            sk   {:new :mlkem-sk}
+            seed {:in seed}}
+   :rc {:ok 0 :error :call-failed}
+   :returns {:pk pk :sk sk}}
+
+  mlkem-encapsulate
+  {:doc "ML-KEM-768 encapsulation with 32 bytes of randomness. Never use them twice."
+   :c crypto_kem_mlkem768_enc_deterministic, :args [pk randomness]
+   :params {ct   {:out :header}
+            ss   {:new :secret}
+            pk   {:in pk}
+            seed {:in randomness}}
+   :rc {:ok 0 :error :call-failed}
+   :returns {:ciphertext ct :shared-secret ss}}
+
+  mlkem-decapsulate
+  {:doc "The ML-KEM-768 shared secret in ct. For a ciphertext that was changed, an unrelated one."
+   :c crypto_kem_mlkem768_dec, :args [sk ct]
+   :params {ss {:new :secret}
+            ct {:in ct}
+            sk {:in sk}}
+   :rc {:ok 0 :error :call-failed}
+   :returns ss}
+
+  x25519-public
+  {:doc "The X25519 public key of a secret key."
+   :c crypto_scalarmult_curve25519_base, :args [sk]
+   :params {q {:out :x25519-bytes}
+            n {:in sk :bytes :x25519-key}}
+   :rc {:ok 0 :error :call-failed}
+   :returns q}
+
+  x25519
+  {:doc "The X25519 shared secret. Refuses a public key that would make it all zeros."
+   :c crypto_scalarmult_curve25519, :args [sk pk]
+   :params {q {:new :secret :bytes :x25519-bytes}
+            n {:in sk :bytes :x25519-key}
+            p {:in pk :bytes :x25519-bytes}}
+   :rc {:ok 0 :error :low-order-point}
+   :returns q}
+
+  hasher
+  {:doc "An incremental SHA3-256."
+   :c crypto_hash_sha3256_init, :args []
+   :params {state {:new :hasher :starts :open}}
+   :rc {:ok 0 :error :call-failed}
+   :returns state}
+
+  hasher-add!
+  {:doc "Hash more data."
+   :c crypto_hash_sha3256_update, :args [h data]
+   :params {state {:use :hasher :arg h :when #{:open}}
+            in    {:in data}
+            inlen {:length-of in}}
+   :rc {:ok 0 :error :call-failed}
+   :returns nil}
+
+  hasher-finish!
+  {:doc "The hash of everything added, as a secret. The hasher can't be used again."
+   :c crypto_hash_sha3256_final, :args [h]
+   :params {state {:use :hasher :arg h :when #{:open} :then :finished}
+            out   {:new :secret :bytes :sha3-256}}
+   :rc {:ok 0 :error :call-failed}
+   :returns out}
+
+  sha3-256
+  {:doc "SHA3-256 of data, as a byte array. The tests compare secrets by their hash."
+   :c crypto_hash_sha3256, :args [data]
+   :params {out   {:out :sha3-256}
+            in    {:in data}
+            inlen {:length-of in}}
+   :rc {:ok 0 :error :call-failed}
+   :returns out}
+
+  destroy!
+  {:doc "Zero and free guarded memory."
+   :free true, :args [x]}}}

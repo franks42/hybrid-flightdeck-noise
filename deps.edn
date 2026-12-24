@@ -1,6 +1,6 @@
 {:paths ["src/clj"]
  :deps  {com.github.franks42/nacljc {:mvn/version "0.7.0"}}
  :aliases
- {:test {:extra-paths ["tests/clj"]
+ {:test {:extra-paths ["tests/clj" "experiments/xwing"]
          :extra-deps  {cheshire/cheshire {:mvn/version "5.13.0"}}
          :jvm-opts    ["--enable-native-access=ALL-UNNAMED"]}}}

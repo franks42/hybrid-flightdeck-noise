@@ -9,11 +9,12 @@
             [hfn.sodium-test]
             [hfn.test-util :refer [drivers]]
             [hfn.vectors-test]
+            [hfn.xwing-rebuild-test]
             [nacljc.core :as na]))
 
 (def ^:private all
   '[hfn.bindgen-test hfn.flightdeck-test hfn.native-test hfn.vectors-test
-    hfn.scenarios-test hfn.interop-test hfn.sodium-test])
+    hfn.scenarios-test hfn.interop-test hfn.sodium-test hfn.xwing-rebuild-test])
 
 (defn -main
   "Run the named test namespaces, or all of them."

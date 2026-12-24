@@ -1,4 +1,4 @@
-{:paths ["src/clj" "tests/clj" "demo/clj"]
+{:paths ["src/clj" "tests/clj" "demo/clj" "experiments/xwing"]
  :deps  {com.github.franks42/nacljc {:mvn/version "0.7.0"}}
  :tasks
  {test:bb  {:doc  "Port tests on Babashka (needs make test-clj-deps)"
@@ -25,6 +25,6 @@
              :requires ([hfn.bindgen.header :as header])
              :task (header/-main "check")}
   lint     {:doc  "clj-kondo"
-            :task (shell "clj-kondo" "--lint" "src/clj" "tests/clj" "demo/clj" "bb.edn" "deps.edn")}
+            :task (shell "clj-kondo" "--lint" "src/clj" "tests/clj" "demo/clj" "experiments/xwing" "bb.edn" "deps.edn")}
   fmt      {:doc  "cljfmt check"
-            :task (shell "cljfmt" "check" "src/clj" "tests/clj" "demo/clj" "bb.edn" "deps.edn")}}}
+            :task (shell "cljfmt" "check" "src/clj" "tests/clj" "demo/clj" "experiments/xwing" "bb.edn" "deps.edn")}}}

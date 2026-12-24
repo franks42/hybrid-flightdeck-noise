@@ -117,6 +117,7 @@ bb demo:alice                       # then: bb demo:mallory replay, or forge "pa
 | `src/clj/hfn/bindgen.clj` | the engine that checks that data and generates the binding from it |
 | `src/flightdeck_sizes.c` | struct sizes for that binding |
 | `tests/clj/` | the port's tests |
+| `experiments/xwing/`, `xwing-rebuild.md` | X-Wing rebuilt from ML-KEM-768 and X25519, to see how a hybrid KEM works. Not used by the protocol |
 | `tests/clj/hfn/sodium.rules.edn`, `sodium_test.clj` | a trial of the engine on a few libsodium functions |
 | `tests/sodium_driver.c` | the native C reference for that trial |
 | `tests/flightdeck_driver.c` | FlightDeck called natively from C: what the binding is compared with |
