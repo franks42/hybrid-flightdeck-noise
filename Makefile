@@ -54,8 +54,15 @@ test: build/demo build/vectors
 	./build/demo
 	./build/vectors | diff -u vectors/vectors.json - && echo "vectors match"
 
-# The Clojure port, on Babashka and on the JVM (JDK 25+).
-test-clj: flightdeck-shared
+# FlightDeck called natively from C: what the Clojure bindings are compared with.
+build/flightdeck_driver: tests/flightdeck_driver.c $(FD_LIB) | build
+	$(CC) $(CFLAGS) $(WARNINGS) -I$(FLIGHTDECK)/src tests/flightdeck_driver.c $(FD_LIB) -o $@
+
+# The Clojure port, on Babashka and on the JVM (JDK 25+), tested against the C code.
+test-clj-deps: flightdeck-shared shared build/flightdeck_driver
+
+test-clj: test-clj-deps
+	bb check:api
 	bb test:bb
 	bb test:jvm
 
@@ -65,4 +72,4 @@ vectors: build/vectors
 clean:
 	rm -rf build
 
-.PHONY: all shared flightdeck-shared test test-clj vectors clean
+.PHONY: all shared flightdeck-shared test test-clj test-clj-deps vectors clean

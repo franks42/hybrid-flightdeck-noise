@@ -1,0 +1,122 @@
+;; What flightdeck.h says only in its comments, as data. hfn.bindgen combines this with
+;; flightdeck.api.edn (generated from the header) and refuses to load if they disagree.
+;;
+;; Every parameter of a C function needs exactly one rule:
+;;   {:use :deck :arg d}       a live structure of that kind, passed as argument d
+;;   {:new :deck}              guarded memory allocated for the result
+;;   {:in x}                   readable bytes: a byte array, a secret, a key view, or nil = empty.
+;;                             :max n limits it; :only-bytes true refuses all but byte arrays;
+;;                             :drop-last n / :take-last n pass a part of it
+;;   {:length-of p}            the length of what parameter p points to
+;;   {:size-of p}              the size of the new memory that p points to
+;;   {:out n}                  n bytes for C to write: a number or a length parameter
+;;   {:null-if-zero p}         NULL, allowed because length p is the constant 0
+;;   {:int x :range [lo hi]}   an integer argument
+;;   {:value n}, {:enum E}     a constant
+;; :rc says which return code means success. Outputs are never read after any other.
+{:error-ns  hfn.flightdeck
+ :constants {:tag-bytes 32} ; twice the security level, so tags also commit
+
+ ;; Memory that holds key material. A structure is copied to clone it.
+ :memory
+ {:deck {:struct :flightdeck    :size-fn hfn_sizeof_flightdeck}
+  :bo   {:struct :flightdeck_bo :size-fn hfn_sizeof_flightdeck_bo}
+  :key  {:bytes 64 :views {:key-half [[0 32] [32 32]]}}}
+
+ :operations
+ {deck
+  {:doc "A new TurboSHAKE128 deck cipher under key k. With nil, an empty key, it is a hash."
+   :c flightdeck_init, :args [k]
+   :params {deck    {:new :deck}
+            variant {:enum FLIGHTDECK_TURBOSHAKE128}
+            key     {:in k :max 160} ; flightdeck_key_len_max(); C aborts above it
+            key_len {:length-of key}}
+   :returns deck}
+
+  clone
+  {:doc "A copy of deck d that goes its own way from here."
+   :copy :deck, :args [d]}
+
+  absorb!
+  {:doc "Absorb `in` with a trailer, squeezing nothing."
+   :c flightdeck_duplex, :args [d in trailer]
+   :params {deck    {:use :deck :arg d}
+            out     {:null-if-zero out_len}
+            out_len {:value 0}
+            in      {:in in}
+            in_len  {:length-of in}
+            trailer {:int trailer :range [1 31] :error :bad-trailer}} ; C aborts outside it
+   :returns nil}
+
+  duplex!
+  {:doc "Absorb `in` with a trailer, then squeeze n bytes."
+   :c flightdeck_duplex, :args [d in trailer n]
+   :params {deck    {:use :deck :arg d}
+            out     {:out out_len}
+            out_len {:int n :range [1 2147483647] :error :bad-length}
+            in      {:in in}
+            in_len  {:length-of in}
+            trailer {:int trailer :range [1 31] :error :bad-trailer}}
+   :returns out}
+
+  duplex-key!
+  {:doc "Like duplex!, but squeeze 64 bytes straight into a new native key."
+   :c flightdeck_duplex, :args [d in trailer]
+   :params {deck    {:use :deck :arg d}
+            out     {:new :key}
+            out_len {:size-of out}
+            in      {:in in}
+            in_len  {:length-of in}
+            trailer {:int trailer :range [1 31] :error :bad-trailer}}
+   :returns out}
+
+  key-halves
+  {:doc "The two 32-byte halves of a native key, as views: only the whole key is destroyed."
+   :views :key, :args [k]}
+
+  bo
+  {:doc "A new Deck-BO session under key k, with 32-byte tags."
+   :c flightdeck_bo_init, :args [k]
+   :params {bo      {:new :bo}
+            variant {:enum FLIGHTDECK_TURBOSHAKE128}
+            tag_len {:value :tag-bytes} ; not 0: C aborts
+            key     {:in k :max 160}
+            key_len {:length-of key}}
+   :returns bo}
+
+  bo-absorb!
+  {:doc "Mix data into the session. Both sides must do it at the same point."
+   :c flightdeck_bo_absorb, :args [b data]
+   :params {bo       {:use :bo :arg b}
+            data     {:in data}
+            data_len {:length-of data}}
+   :returns nil}
+
+  encrypt!
+  {:doc "Encrypt the session's next message: ciphertext, then the tag."
+   :c flightdeck_bo_encrypt, :args [b plaintext ad]
+   :params {bo     {:use :bo :arg b}
+            c      {:out m_len}
+            tag    {:out :tag-bytes} ; the tag_len given to flightdeck_bo_init
+            m      {:in plaintext}
+            m_len  {:length-of m}
+            ad     {:in ad}
+            ad_len {:length-of ad}}
+   :returns [:concat c tag]}
+
+  decrypt!
+  {:doc "Decrypt the session's next message, as made by encrypt!. A bad tag throws and leaves the session as it was."
+   :c flightdeck_bo_decrypt, :args [b ciphertext ad]
+   :params {bo     {:use :bo :arg b}
+            m      {:out c_len}
+            c      {:in ciphertext :only-bytes true :drop-last :tag-bytes :too-short :auth-failed}
+            c_len  {:length-of c}
+            tag    {:in ciphertext :only-bytes true :take-last :tag-bytes :too-short :auth-failed}
+            ad     {:in ad}
+            ad_len {:length-of ad}}
+   :rc {:ok 0 :error :auth-failed} ; C writes m before it checks the tag
+   :returns m}
+
+  destroy!
+  {:doc "Zero and free native memory; its views become unusable too. nil, or destroying twice, is a no-op."
+   :free true, :args [x]}}}

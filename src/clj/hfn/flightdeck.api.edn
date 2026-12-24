@@ -1,0 +1,23 @@
+;; GENERATED from flightdeck.h by `bb gen:api`. Don't edit: see flightdeck.rules.edn.
+{:enums
+ {:flightdeck_variant {FLIGHTDECK_SHAKE128 2, FLIGHTDECK_SHAKE256 3, FLIGHTDECK_TURBOSHAKE128 0, FLIGHTDECK_TURBOSHAKE256 1}}
+ :functions
+ {flightdeck_bo_absorb {:returns :void, :params [[bo [:pointer :flightdeck_bo]] [data [:pointer :uint8_t :const]] [data_len :size_t]]}
+  flightdeck_bo_decrypt {:returns :int, :params [[bo [:pointer :flightdeck_bo]] [m [:pointer :uint8_t]] [c [:pointer :uint8_t :const]] [c_len :size_t] [tag [:pointer :uint8_t :const]] [ad [:pointer :uint8_t :const]] [ad_len :size_t]]}
+  flightdeck_bo_encrypt {:returns :void, :params [[bo [:pointer :flightdeck_bo]] [c [:pointer :uint8_t]] [tag [:pointer :uint8_t]] [m [:pointer :uint8_t :const]] [m_len :size_t] [ad [:pointer :uint8_t :const]] [ad_len :size_t]]}
+  flightdeck_bo_init {:returns :void, :params [[bo [:pointer :flightdeck_bo]] [variant :flightdeck_variant] [tag_len :size_t] [key [:pointer :uint8_t :const]] [key_len :size_t]]}
+  flightdeck_bo_squeeze {:returns :void, :params [[bo [:pointer :flightdeck_bo]] [out [:pointer :uint8_t]] [out_len :size_t]]}
+  flightdeck_clone_compact {:returns :void, :params [[clone [:pointer :flightdeck]] [deck [:pointer :flightdeck :const]]]}
+  flightdeck_duplex {:returns :void, :params [[deck [:pointer :flightdeck]] [out [:pointer :uint8_t]] [out_len :size_t] [in [:pointer :uint8_t :const]] [in_len :size_t] [trailer :unsigned-int]]}
+  flightdeck_hash {:returns :void, :params [[variant :flightdeck_variant] [out [:pointer :uint8_t]] [out_len :size_t] [in [:pointer :uint8_t :const]] [in_len :size_t]]}
+  flightdeck_implementation {:returns [:pointer :char :const], :params []}
+  flightdeck_init {:returns :void, :params [[deck [:pointer :flightdeck]] [variant :flightdeck_variant] [key [:pointer :uint8_t :const]] [key_len :size_t]]}
+  flightdeck_key_len {:returns :size_t, :params [[variant :flightdeck_variant]]}
+  flightdeck_key_len_max {:returns :size_t, :params [[variant :flightdeck_variant]]}
+  flightdeck_od_clone_compact {:returns :void, :params [[clone [:pointer :flightdeck_od]] [d [:pointer :flightdeck_od :const]]]}
+  flightdeck_od_duplex {:returns :void, :params [[d [:pointer :flightdeck_od]] [out [:pointer :uint8_t]] [out_len :size_t] [in [:pointer :uint8_t :const]] [in_len :size_t] [trailer :unsigned-int]]}
+  flightdeck_od_init {:returns :void, :params [[d [:pointer :flightdeck_od]] [variant :flightdeck_variant] [key [:pointer :uint8_t :const]] [key_len :size_t]]}
+  flightdeck_od_squeeze {:returns :void, :params [[d [:pointer :flightdeck_od]] [out [:pointer :uint8_t]] [out_len :size_t]]}
+  flightdeck_od_xor {:returns :void, :params [[d [:pointer :flightdeck_od]] [out [:pointer :uint8_t]] [in [:pointer :uint8_t :const]] [len :size_t]]}
+  flightdeck_squeeze {:returns :void, :params [[deck [:pointer :flightdeck]] [out [:pointer :uint8_t]] [out_len :size_t]]}
+  flightdeck_xor {:returns :void, :params [[deck [:pointer :flightdeck]] [out [:pointer :uint8_t]] [in [:pointer :uint8_t :const]] [len :size_t]]}}}
