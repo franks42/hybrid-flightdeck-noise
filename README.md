@@ -42,9 +42,10 @@ handshake pattern and the algorithms, and the protocol's name says which. In `KK
 that one party's long-term public key is _known_ to the other beforehand, and `noss` that the `ss`
 step is left out, the one that combines both long-term keys: ML-KEM can't do that.
 
-We found no explanation of the name itself. The likeliest reason is in
-[the first design](https://github.com/noiseprotocol/noise_spec/wiki/Noise-design/89afe6ef1c02ddc8a32df6fe5c709f4ac3683014):
-an encrypted file should be "indistinguishable from random", so without the key it's just noise.
+The archives we looked at don't say what the name refers to. It may be a play on _signal versus
+noise_. Or it may describe what an eavesdropper sees:
+[the first design](https://github.com/noiseprotocol/noise_spec/wiki/Noise-design/89afe6ef1c02ddc8a32df6fe5c709f4ac3683014)
+wanted encrypted files to be "indistinguishable from random", so without the key they're just noise.
 
 ## Conclusion
 
