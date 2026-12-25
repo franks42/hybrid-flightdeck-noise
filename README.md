@@ -13,6 +13,27 @@ rebuilt on two of Frank Denis's libraries:
 > ideas. It's *Noise-pattern-inspired*, not Noise-compatible: it won't interoperate with
 > Noise or noise-hybrid. [DESIGN.md](DESIGN.md) lists the open questions.
 
+## Why hybrid?
+
+The handshake uses two very different key-exchange methods side by side: X25519, based on an
+elliptic curve, and ML-KEM, a post-quantum method based on lattices. Each produces a shared secret
+on its own, and the two are fused into one. If one method is broken, the other is designed to be
+enough to keep the messages secret and both parties authenticated.
+
+No practical attack on either is known (December 2026), but the research is moving on both sides.
+A large quantum computer would break X25519, and there are
+[new algorithms for ordinary computers](https://eprint.iacr.org/2026/3187) too, so far only in
+theory. ML-KEM is much younger, and structured lattices, the kind it uses, have had
+[theoretical attacks](https://pqshield.com/publications/did-anthropic-break-pqc-no-far-from-it-and-here-is-why/)
+as well. A hybrid hedges against surprises on either side.
+
+- **You see one key, not two.** The secret key is a single 32-byte seed, from which both key pairs
+  are derived. The public key is the two public keys in a row. The price: whoever steals the seed
+  has both key pairs. Two methods protect against broken mathematics, not against theft.
+- **Only the key exchange is hybrid.** After it, both parties hold the same session keys, and the
+  messages are encrypted with a symmetric cipher, FlightDeck. They inherit the authentication: only
+  these two parties have the keys, so a message that opens must come from the other one.
+
 ## Conclusion
 
 **It works:** two parties who know each other's public keys get an encrypted exchange,
