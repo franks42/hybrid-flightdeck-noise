@@ -34,6 +34,18 @@ as well. A hybrid hedges against surprises on either side.
   messages are encrypted with a symmetric cipher, FlightDeck. They inherit the authentication: only
   these two parties have the keys, so a message that opens must come from the other one.
 
+## Why "Noise"?
+
+_Noise_ is the [Noise Protocol Framework](https://noiseprotocol.org/noise.html), a construction kit
+for secure protocols that Trevor Perrin began in 2013. WhatsApp and WireGuard use it. You pick a
+handshake pattern and the algorithms, and the protocol's name says which. In `KKnoss`, each K means
+that one party's long-term public key is _known_ to the other beforehand, and `noss` that the `ss`
+step is left out, the one that combines both long-term keys: ML-KEM can't do that.
+
+We found no explanation of the name itself. The likeliest reason is in
+[the first design](https://github.com/noiseprotocol/noise_spec/wiki/Noise-design/89afe6ef1c02ddc8a32df6fe5c709f4ac3683014):
+an encrypted file should be "indistinguishable from random", so without the key it's just noise.
+
 ## Conclusion
 
 **It works:** two parties who know each other's public keys get an encrypted exchange,
